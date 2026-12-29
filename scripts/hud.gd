@@ -4,6 +4,7 @@ class_name GameHUD
 ## lap number, and compact control hints (including R to restart).
 
 signal restart_requested
+signal menu_requested
 
 @onready var speed_label: Label = %SpeedValue
 @onready var gear_label: Label = %GearValue
@@ -12,9 +13,25 @@ signal restart_requested
 @onready var best_time_label: Label = %BestTimeValue
 @onready var lap_label: Label = %LapValue
 
+@onready var finish_overlay: Control = %FinishOverlay
+@onready var finish_subtitle: Label = %FinishSubtitle
+@onready var finish_total_value: Label = %FinishTotalValue
+@onready var finish_best_value: Label = %FinishBestValue
+@onready var finish_retry_button: Button = %FinishRetryButton
+@onready var finish_menu_button: Button = %FinishMenuButton
+
 
 func _ready() -> void:
-	update_lap_info(1, 0.0, -1.0)
+	if finish_retry_button != null:
+		finish_retry_button.pressed.connect(func() -> void:
+			restart_requested.emit()
+		)
+	if finish_menu_button != null:
+		finish_menu_button.pressed.connect(func() -> void:
+			menu_requested.emit()
+		)
+	hide_finish_screen()
+	update_lap_info(1, 0.0, -1.0, 0)
 	update_speed(0.0)
 	update_gear("N")
 
@@ -38,13 +55,32 @@ func update_gear(gear_text: String) -> void:
 			gear_label.add_theme_color_override("font_color", Color(0.97, 0.85, 0.36, 1.0))
 
 
-func update_lap_info(lap_number: int, current_lap_time: float, best_lap_time: float) -> void:
+func update_lap_info(lap_number: int, current_lap_time: float, best_lap_time: float, total_laps: int = 0) -> void:
 	if lap_label != null:
-		lap_label.text = "КРУГ %d" % lap_number
+		if total_laps > 0:
+			lap_label.text = "КРУГ %d / %d" % [lap_number, total_laps]
+		else:
+			lap_label.text = "КРУГ %d" % lap_number
 	if current_time_label != null:
 		current_time_label.text = format_time(current_lap_time)
 	if best_time_label != null:
 		best_time_label.text = format_time(best_lap_time) if best_lap_time > 0.0 else "--:--.---"
+
+
+func show_finish_screen(total_laps: int, total_time: float, best_lap_time: float) -> void:
+	if finish_subtitle != null:
+		finish_subtitle.text = "Пройдено кругов: %d" % total_laps
+	if finish_total_value != null:
+		finish_total_value.text = format_time(total_time)
+	if finish_best_value != null:
+		finish_best_value.text = format_time(best_lap_time) if best_lap_time > 0.0 else "--:--.---"
+	if finish_overlay != null:
+		finish_overlay.visible = true
+
+
+func hide_finish_screen() -> void:
+	if finish_overlay != null:
+		finish_overlay.visible = false
 
 
 static func format_time(seconds: float) -> String:

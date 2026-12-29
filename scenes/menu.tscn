@@ -436,6 +436,44 @@ size_flags_vertical = 4
 value = 68.0
 show_percentage = false
 
+[node name="LapsRow" type="PanelContainer" parent="RootMargin/RootVBox/ContentRow/RightColumn"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="LapsHBox" type="HBoxContainer" parent="RootMargin/RootVBox/ContentRow/RightColumn/LapsRow"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LapsCaption" type="Label" parent="RootMargin/RootVBox/ContentRow/RightColumn/LapsRow/LapsHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.86, 0.90, 0.94, 0.95)
+theme_override_font_sizes/font_size = 13
+text = "КОЛИЧЕСТВО КРУГОВ"
+
+[node name="PrevLapsButton" type="Button" parent="RootMargin/RootVBox/ContentRow/RightColumn/LapsRow/LapsHBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(36, 32)
+layout_mode = 2
+focus_mode = 0
+text = "‹"
+
+[node name="LapsValue" type="Label" parent="RootMargin/RootVBox/ContentRow/RightColumn/LapsRow/LapsHBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(34, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.85, 0.36, 1)
+theme_override_font_sizes/font_size = 18
+text = "3"
+horizontal_alignment = 1
+
+[node name="NextLapsButton" type="Button" parent="RootMargin/RootVBox/ContentRow/RightColumn/LapsRow/LapsHBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(36, 32)
+layout_mode = 2
+focus_mode = 0
+text = "›"
+
 [node name="StartButton" type="Button" parent="RootMargin/RootVBox/ContentRow/RightColumn"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 50)

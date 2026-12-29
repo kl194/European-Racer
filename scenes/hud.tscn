@@ -170,3 +170,90 @@ custom_minimum_size = Vector2(0, 8)
 layout_mode = 2
 max_value = 140.0
 show_percentage = false
+
+[node name="FinishOverlay" type="CenterContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="FinishPanel" type="PanelContainer" parent="FinishOverlay"]
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="FinishVBox" type="VBoxContainer" parent="FinishOverlay/FinishPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="FinishTitle" type="Label" parent="FinishOverlay/FinishPanel/FinishVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.85, 0.36, 1)
+theme_override_font_sizes/font_size = 32
+text = "ФИНИШ!"
+horizontal_alignment = 1
+
+[node name="FinishSubtitle" type="Label" parent="FinishOverlay/FinishPanel/FinishVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.84, 0.90, 0.92)
+theme_override_font_sizes/font_size = 14
+text = "Миссия завершена"
+horizontal_alignment = 1
+
+[node name="FinishTotalRow" type="HBoxContainer" parent="FinishOverlay/FinishPanel/FinishVBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="TotalLbl" type="Label" parent="FinishOverlay/FinishPanel/FinishVBox/FinishTotalRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.74, 0.80, 0.86, 1)
+theme_override_font_sizes/font_size = 14
+text = "ОБЩЕЕ ВРЕМЯ:"
+
+[node name="FinishTotalValue" type="Label" parent="FinishOverlay/FinishPanel/FinishVBox/FinishTotalRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "00:00.000"
+
+[node name="FinishBestRow" type="HBoxContainer" parent="FinishOverlay/FinishPanel/FinishVBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="BestLbl" type="Label" parent="FinishOverlay/FinishPanel/FinishVBox/FinishBestRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.74, 0.80, 0.86, 1)
+theme_override_font_sizes/font_size = 14
+text = "ЛУЧШИЙ КРУГ:"
+
+[node name="FinishBestValue" type="Label" parent="FinishOverlay/FinishPanel/FinishVBox/FinishBestRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54, 0.92, 0.62, 1)
+theme_override_font_sizes/font_size = 18
+text = "--:--.---"
+
+[node name="FinishButtons" type="HBoxContainer" parent="FinishOverlay/FinishPanel/FinishVBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="FinishRetryButton" type="Button" parent="FinishOverlay/FinishPanel/FinishVBox/FinishButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 38)
+layout_mode = 2
+focus_mode = 0
+text = "Ещё раз (R)"
+
+[node name="FinishMenuButton" type="Button" parent="FinishOverlay/FinishPanel/FinishVBox/FinishButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 38)
+layout_mode = 2
+focus_mode = 0
+text = "В меню (Esc)"

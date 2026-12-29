@@ -83,10 +83,18 @@ const CARS: Array[Dictionary] = [
 	},
 ]
 
+const MIN_LAPS: int = 1
+const MAX_LAPS: int = 10
+
 var selected_mission_id: String = "carpathian_pass"
 var selected_car_id: String = "tavria_stock"
+var selected_laps: int = 3
 
 var _best_times: Dictionary = {}
+
+
+func set_selected_laps(laps: int) -> void:
+	selected_laps = clampi(laps, MIN_LAPS, MAX_LAPS)
 
 
 func _ready() -> void:

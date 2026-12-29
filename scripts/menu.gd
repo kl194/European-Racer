@@ -22,6 +22,9 @@ extends Control
 @onready var speed_bar: ProgressBar = %SpeedBar
 @onready var prev_car_btn: Button = %PrevCarButton
 @onready var next_car_btn: Button = %NextCarButton
+@onready var prev_laps_btn: Button = %PrevLapsButton
+@onready var next_laps_btn: Button = %NextLapsButton
+@onready var laps_value_label: Label = %LapsValue
 @onready var start_btn: Button = %StartButton
 
 var _car_index: int = 0
@@ -36,12 +39,17 @@ func _ready() -> void:
 		prev_car_btn.pressed.connect(func() -> void: _cycle_car(-1))
 	if next_car_btn != null:
 		next_car_btn.pressed.connect(func() -> void: _cycle_car(1))
+	if prev_laps_btn != null:
+		prev_laps_btn.pressed.connect(func() -> void: _adjust_laps(-1))
+	if next_laps_btn != null:
+		next_laps_btn.pressed.connect(func() -> void: _adjust_laps(1))
 	if start_btn != null:
 		start_btn.pressed.connect(_on_start_pressed)
 
 	_car_index = GameState.get_car_index(GameState.selected_car_id)
 	_refresh_mission_ui()
 	_refresh_car_ui()
+	_refresh_laps_ui()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -115,6 +123,20 @@ func _refresh_car_ui() -> void:
 		grip_bar.value = float(c["stat_grip"]) * 100.0
 	if speed_bar != null:
 		speed_bar.value = float(c["stat_speed"]) * 100.0
+
+
+func _adjust_laps(delta_laps: int) -> void:
+	GameState.set_selected_laps(GameState.selected_laps + delta_laps)
+	_refresh_laps_ui()
+
+
+func _refresh_laps_ui() -> void:
+	if laps_value_label != null:
+		laps_value_label.text = str(GameState.selected_laps)
+	if prev_laps_btn != null:
+		prev_laps_btn.disabled = (GameState.selected_laps <= GameState.MIN_LAPS)
+	if next_laps_btn != null:
+		next_laps_btn.disabled = (GameState.selected_laps >= GameState.MAX_LAPS)
 
 
 func _on_start_pressed() -> void:
