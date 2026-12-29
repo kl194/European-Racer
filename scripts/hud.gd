@@ -11,14 +11,9 @@ signal restart_requested
 @onready var current_time_label: Label = %CurrentTimeValue
 @onready var best_time_label: Label = %BestTimeValue
 @onready var lap_label: Label = %LapValue
-@onready var restart_button: Button = %RestartButton
 
 
 func _ready() -> void:
-	if restart_button != null:
-		restart_button.pressed.connect(func() -> void:
-			restart_requested.emit()
-		)
 	update_lap_info(1, 0.0, -1.0)
 	update_speed(0.0)
 	update_gear("N")
