@@ -12,9 +12,9 @@ signal checkpoint_crossed(index: int, body: Node3D)
 @export_group("Road Dimensions")
 @export var road_width: float = 10.2
 @export var shoulder_width: float = 2.6
-@export var shoulder_drop: float = 0.20
-@export var skirt_width: float = 4.2
-@export var skirt_drop: float = 1.65
+@export var shoulder_drop: float = 0.14
+@export var skirt_width: float = 4.6
+@export var skirt_drop: float = 0.35
 @export var sample_spacing: float = 4.0
 
 @export_group("Guardrails")
@@ -24,12 +24,12 @@ signal checkpoint_crossed(index: int, body: Node3D)
 @export var post_interval: int = 2
 
 @export_group("Environment")
-@export var tree_count: int = 1400
-@export var rock_count: int = 260
+@export var tree_count: int = 3200
+@export var rock_count: int = 320
 @export var km_post_spacing: float = 60.0
-@export var tree_min_clearance_from_guardrail: float = 4.8
-@export var terrain_radius: float = 1200.0
-@export var terrain_grid_size: int = 120
+@export var tree_min_clearance_from_guardrail: float = 4.6
+@export var terrain_radius: float = 1350.0
+@export var terrain_grid_size: int = 128
 @export var random_seed: int = 1987 # ZAZ Tavria birth year
 
 const SPATIAL_CELL_SIZE: float = 36.0
@@ -324,8 +324,13 @@ func _build_shoulders_and_embankment() -> void:
 
 	for i in range(n):
 		var j: int = (i + 1) % n
-		var v0: float = _sample_distances[i] * 0.14
-		var v1: float = (_total_length if j == 0 else _sample_distances[j]) * 0.14
+		var v0_sh: float = _sample_distances[i] * 0.36
+		var v1_sh: float = (_total_length if j == 0 else _sample_distances[j]) * 0.36
+		var u_sh: float = shoulder_width * 0.36
+
+		var v0_sk: float = _sample_distances[i] * 0.22
+		var v1_sk: float = (_total_length if j == 0 else _sample_distances[j]) * 0.22
+		var u_sk: float = skirt_width * 0.22
 
 		for side in [-1.0, 1.0]:
 			var inner_i: Vector3 = _sample_points[i] + _sample_rights[i] * (half_w * side)
@@ -334,32 +339,33 @@ func _build_shoulders_and_embankment() -> void:
 			var outer_j: Vector3 = _sample_points[j] + _sample_rights[j] * ((half_w + shoulder_width) * side) + Vector3.DOWN * shoulder_drop
 
 			if side > 0.0:
-				_add_quad(st_shoulder, inner_i, outer_i, inner_j, outer_j, Vector2(0, v0), Vector2(1, v0), Vector2(0, v1), Vector2(1, v1))
+				_add_quad(st_shoulder, inner_i, outer_i, inner_j, outer_j, Vector2(0, v0_sh), Vector2(u_sh, v0_sh), Vector2(0, v1_sh), Vector2(u_sh, v1_sh))
 			else:
-				_add_quad(st_shoulder, outer_i, inner_i, outer_j, inner_j, Vector2(0, v0), Vector2(1, v0), Vector2(0, v1), Vector2(1, v1))
+				_add_quad(st_shoulder, outer_i, inner_i, outer_j, inner_j, Vector2(0, v0_sh), Vector2(u_sh, v0_sh), Vector2(0, v1_sh), Vector2(u_sh, v1_sh))
 
 			shoulder_faces.append(inner_i)
-			shoulder_faces.append(inner_j)
-			shoulder_faces.append(outer_i)
 			shoulder_faces.append(outer_i)
 			shoulder_faces.append(inner_j)
+			shoulder_faces.append(outer_i)
 			shoulder_faces.append(outer_j)
+			shoulder_faces.append(inner_j)
 
-			# Short soft grass berm that tucks gently into the flattened terrain below.
+			# Gentle low grass berm that blends directly into the flattened terrain right beside the shoulder.
 			var skirt_i: Vector3 = outer_i + _sample_rights[i] * (skirt_width * side) + Vector3.DOWN * skirt_drop
 			var skirt_j: Vector3 = outer_j + _sample_rights[j] * (skirt_width * side) + Vector3.DOWN * skirt_drop
 			if side > 0.0:
-				_add_quad(st_skirt, outer_i, skirt_i, outer_j, skirt_j, Vector2(0, v0), Vector2(1, v0), Vector2(0, v1), Vector2(1, v1))
+				_add_quad(st_skirt, outer_i, skirt_i, outer_j, skirt_j, Vector2(0, v0_sk), Vector2(u_sk, v0_sk), Vector2(0, v1_sk), Vector2(u_sk, v1_sk))
 			else:
-				_add_quad(st_skirt, skirt_i, outer_i, skirt_j, outer_j, Vector2(0, v0), Vector2(1, v0), Vector2(0, v1), Vector2(1, v1))
+				_add_quad(st_skirt, skirt_i, outer_i, skirt_j, outer_j, Vector2(0, v0_sk), Vector2(u_sk, v0_sk), Vector2(0, v1_sk), Vector2(u_sk, v1_sk))
 
 	st_shoulder.generate_normals()
 	var shoulder_mat := StandardMaterial3D.new()
 	shoulder_mat.albedo_color = Color(0.46, 0.41, 0.34)
-	shoulder_mat.albedo_texture = _create_noise_albedo_texture(128, 0.12, Color(0.68, 0.62, 0.54), Color(0.95, 0.90, 0.82), 501)
+	shoulder_mat.albedo_texture = _create_noise_albedo_texture(128, 0.14, Color(0.68, 0.62, 0.54), Color(0.95, 0.90, 0.82), 501)
 	shoulder_mat.normal_enabled = true
-	shoulder_mat.normal_scale = 0.75
-	shoulder_mat.normal_texture = _create_noise_normal_texture(128, 0.16, 5.5, 502)
+	shoulder_mat.normal_scale = 0.65
+	shoulder_mat.normal_texture = _create_noise_normal_texture(128, 0.18, 4.5, 502)
+	shoulder_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
 	shoulder_mat.roughness = 0.96
 	shoulder_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -381,11 +387,12 @@ func _build_shoulders_and_embankment() -> void:
 
 	st_skirt.generate_normals()
 	var skirt_mat := StandardMaterial3D.new()
-	skirt_mat.albedo_color = Color(0.24, 0.33, 0.18)
-	skirt_mat.albedo_texture = _create_noise_albedo_texture(128, 0.08, Color(0.75, 0.80, 0.72), Color(1.0, 1.0, 0.96), 601)
+	skirt_mat.albedo_color = Color(0.20, 0.29, 0.15)
+	skirt_mat.albedo_texture = _create_noise_albedo_texture(128, 0.10, Color(0.75, 0.80, 0.72), Color(1.0, 1.0, 0.96), 601)
 	skirt_mat.normal_enabled = true
-	skirt_mat.normal_scale = 0.55
-	skirt_mat.normal_texture = _create_noise_normal_texture(128, 0.12, 4.5, 602)
+	skirt_mat.normal_scale = 0.5
+	skirt_mat.normal_texture = _create_noise_normal_texture(128, 0.14, 4.0, 602)
+	skirt_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
 	skirt_mat.roughness = 0.98
 	skirt_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -405,15 +412,15 @@ func _build_guardrails() -> void:
 	var rail_faces := PackedVector3Array()
 
 	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.76, 0.78, 0.80)
-	rail_mat.metallic = 0.58
-	rail_mat.roughness = 0.42
+	rail_mat.albedo_color = Color(0.52, 0.54, 0.56)
+	rail_mat.metallic = 0.4
+	rail_mat.roughness = 0.6
 	rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var post_mat := StandardMaterial3D.new()
-	post_mat.albedo_color = Color(0.30, 0.32, 0.35)
-	post_mat.metallic = 0.42
-	post_mat.roughness = 0.58
+	post_mat.albedo_color = Color(0.26, 0.28, 0.30)
+	post_mat.metallic = 0.38
+	post_mat.roughness = 0.68
 
 	var post_mesh := BoxMesh.new()
 	post_mesh.size = Vector3(0.14, guardrail_height + 0.16, 0.14)
@@ -575,7 +582,7 @@ func _build_carpathian_terrain_and_collision() -> void:
 			var wx: float = _warped_grid_coord(gx, g, terrain_radius, _track_center.x)
 			var wy: float = _sample_terrain_height(wx, wz)
 			row_pos.append(Vector3(wx, wy, wz))
-			row_uv.append(Vector2(wx * 0.032, wz * 0.032))
+			row_uv.append(Vector2(wx * 0.055, wz * 0.055))
 		positions.append(row_pos)
 		uvs.append(row_uv)
 
@@ -605,24 +612,26 @@ func _build_carpathian_terrain_and_collision() -> void:
 
 			_add_quad_colored(st, p0, p1, p2, p3, uv0, uv1, uv2, uv3, c0, c1, c2, c3)
 
+			# Clockwise (CW) winding from above (+Y) for Godot 4 front faces.
 			collision_faces.append(p0)
-			collision_faces.append(p2)
-			collision_faces.append(p1)
 			collision_faces.append(p1)
 			collision_faces.append(p2)
+			collision_faces.append(p1)
 			collision_faces.append(p3)
+			collision_faces.append(p2)
 
 	st.generate_normals()
 
 	var terrain_mat := StandardMaterial3D.new()
 	terrain_mat.vertex_color_use_as_albedo = true
-	terrain_mat.albedo_texture = _create_noise_albedo_texture(256, 0.09, Color(0.80, 0.82, 0.78), Color(1.0, 1.0, 0.96), 701)
+	terrain_mat.albedo_texture = _create_noise_albedo_texture(256, 0.11, Color(0.76, 0.80, 0.74), Color(1.0, 1.0, 0.96), 701)
 	terrain_mat.normal_enabled = true
-	terrain_mat.normal_scale = 0.85
-	terrain_mat.normal_texture = _create_noise_normal_texture(256, 0.14, 6.5, 702)
+	terrain_mat.normal_scale = 0.75
+	terrain_mat.normal_texture = _create_noise_normal_texture(256, 0.16, 5.5, 702)
 	terrain_mat.roughness = 1.0
-	terrain_mat.roughness_texture = _create_noise_roughness_texture(256, 0.08, 0.84, 0.99, 703)
-	terrain_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	terrain_mat.roughness_texture = _create_noise_roughness_texture(256, 0.09, 0.86, 0.99, 703)
+	terrain_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
+	terrain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var inst := MeshInstance3D.new()
 	inst.name = "CarpathianTerrain"
@@ -644,20 +653,20 @@ func _build_carpathian_terrain_and_collision() -> void:
 
 func _terrain_vertex_color(p: Vector3, slope: float) -> Color:
 	var n_var: float = _noise_detail.get_noise_2d(p.x * 0.8, p.z * 0.8) * 0.5 + 0.5
-	var meadow := Color(0.24, 0.36, 0.16)
-	var deep_forest := Color(0.14, 0.25, 0.13)
-	var highland_grass := Color(0.28, 0.34, 0.18)
-	var rock := Color(0.38, 0.36, 0.33)
-	var peak_rock := Color(0.50, 0.49, 0.46)
+	var meadow := Color(0.19, 0.30, 0.12)
+	var deep_forest := Color(0.11, 0.21, 0.10)
+	var highland_grass := Color(0.24, 0.29, 0.15)
+	var rock := Color(0.35, 0.33, 0.30)
+	var peak_rock := Color(0.46, 0.45, 0.43)
 
 	var base: Color = deep_forest.lerp(meadow, clampf(n_var * 0.85, 0.0, 1.0))
-	var elev_t: float = clampf((p.y - 25.0) / 95.0, 0.0, 1.0)
+	var elev_t: float = clampf((p.y - 28.0) / 95.0, 0.0, 1.0)
 	base = base.lerp(highland_grass, elev_t * 0.6)
 
 	var rock_t: float = clampf((slope - 0.18) / 0.24, 0.0, 1.0)
 	base = base.lerp(rock, rock_t * 0.85)
 
-	var peak_t: float = clampf((p.y - 105.0) / 95.0, 0.0, 1.0)
+	var peak_t: float = clampf((p.y - 110.0) / 95.0, 0.0, 1.0)
 	base = base.lerp(peak_rock, peak_t * 0.72)
 
 	return base
@@ -669,28 +678,32 @@ func _sample_terrain_height(wx: float, wz: float) -> float:
 	var detail_n: float = _noise_detail.get_noise_2d(wx, wz)
 	var ridge_n: float = _noise_ridge.get_noise_2d(wx, wz)
 
-	# Valley near the road rising into dramatic Carpathian mountain ridges to the horizon.
-	var ridge_factor: float = clampf((dist_from_center - 290.0) / 560.0, 0.0, 1.0)
+	# Continuous valley rising into Carpathian mountain ridges anchored below ground level.
+	var ridge_factor: float = clampf((dist_from_center - 300.0) / 580.0, 0.0, 1.0)
 	var ridge_curve: float = ridge_factor * ridge_factor
-	var rolling: float = base_n * 24.0 + detail_n * 6.0
-	var mountains: float = ridge_curve * (145.0 + maxf(ridge_n, -0.2) * 115.0 + base_n * 42.0)
-	var h: float = -3.0 + rolling * (0.45 + ridge_factor * 0.9) + mountains
+	var rolling: float = base_n * 22.0 + detail_n * 5.5
+	var mountains: float = ridge_curve * (140.0 + maxf(ridge_n, -0.15) * 110.0 + base_n * 38.0)
+	var h: float = -4.2 + rolling * (0.42 + ridge_factor * 0.85) + mountains
 
-	# Smoothly flatten terrain along the entire road corridor so the road sits naturally on the ground.
+	# Anchor the very outer horizon skirt slightly lower so distant ridges never float above the sky line.
+	var horizon_drop: float = clampf((dist_from_center - (terrain_radius * 0.88)) / (terrain_radius * 0.22), 0.0, 1.0)
+	h -= horizon_drop * horizon_drop * 42.0
+
+	# Smoothly blend terrain right up to the road shoulder so there is no pit or pedestal behind the guardrail.
 	var road_info: Vector2 = _query_nearest_road(wx, wz, 2)
 	var dist_to_road: float = road_info.x
 	var road_y: float = road_info.y
 
-	var inner_flat: float = road_width * 0.5 + shoulder_width + 1.0
-	var outer_blend: float = inner_flat + 28.0
+	var inner_flat: float = road_width * 0.5 + shoulder_width + 0.4
+	var outer_blend: float = inner_flat + 26.0
 	if dist_to_road < outer_blend:
-		var target_y: float = road_y - shoulder_drop - 0.16
+		var target_y: float = road_y - shoulder_drop - 0.08
 		var t: float = clampf((dist_to_road - inner_flat) / (outer_blend - inner_flat), 0.0, 1.0)
 		var smooth_t: float = t * t * (3.0 - 2.0 * t)
 		h = lerpf(target_y, h, smooth_t)
-		# Guarantee road surface & shoulders never get buried on tight hairpins.
-		if dist_to_road < inner_flat + 3.5:
-			h = minf(h, target_y + 0.06)
+		# Keep terrain flush below road & shoulder surface on tight hairpins.
+		if dist_to_road < inner_flat + 2.8:
+			h = minf(h, target_y + 0.04)
 
 	return h
 
@@ -779,17 +792,17 @@ func _build_coniferous_trees() -> void:
 		attempts += 1
 		var tx: float
 		var tz: float
-		if rng.randf() < 0.78:
+		if rng.randf() < 0.82:
 			# Lush dense forest framing the road corridor.
 			var sp: Vector3 = _sample_points[rng.randi() % sample_count]
 			var side_angle: float = rng.randf_range(0.0, TAU)
-			var offset_dist: float = rng.randf_range(min_dist, 125.0)
+			var offset_dist: float = rng.randf_range(min_dist, 120.0)
 			tx = sp.x + cos(side_angle) * offset_dist
 			tz = sp.z + sin(side_angle) * offset_dist
 		else:
 			# Distant slopes across the valley.
 			var angle: float = rng.randf_range(0.0, TAU)
-			var radius: float = rng.randf_range(120.0, 560.0)
+			var radius: float = rng.randf_range(120.0, 580.0)
 			tx = _track_center.x + cos(angle) * radius
 			tz = _track_center.y + sin(angle) * radius
 
@@ -815,11 +828,12 @@ func _build_coniferous_trees() -> void:
 		tier3_transforms.append(Transform3D(b, Vector3(tx, ty + 5.35 * sy, tz)))
 		tier4_transforms.append(Transform3D(b, Vector3(tx, ty + 6.50 * sy, tz)))
 
-		var hue_shift: float = rng.randf_range(-0.035, 0.035)
-		var val_mult: float = rng.randf_range(0.78, 1.22)
-		color_low.append(Color(clampf(0.10 + hue_shift * 0.6, 0.05, 0.25) * val_mult, clampf(0.22 + hue_shift, 0.12, 0.38) * val_mult, clampf(0.13 - hue_shift * 0.3, 0.07, 0.24) * val_mult))
-		color_mid.append(Color(clampf(0.13 + hue_shift * 0.6, 0.06, 0.28) * val_mult, clampf(0.28 + hue_shift, 0.16, 0.44) * val_mult, clampf(0.15 - hue_shift * 0.3, 0.08, 0.26) * val_mult))
-		color_top.append(Color(clampf(0.16 + hue_shift * 0.5, 0.08, 0.32) * val_mult, clampf(0.32 + hue_shift, 0.18, 0.48) * val_mult, clampf(0.17 - hue_shift * 0.3, 0.09, 0.28) * val_mult))
+		# Deep, natural dark Carpathian spruce needle tones (no pastel wash-out).
+		var hue_shift: float = rng.randf_range(-0.015, 0.015)
+		var val_mult: float = rng.randf_range(0.75, 1.12)
+		color_low.append(Color(clampf(0.035 + hue_shift * 0.4, 0.02, 0.09) * val_mult, clampf(0.095 + hue_shift, 0.05, 0.16) * val_mult, clampf(0.052 - hue_shift * 0.2, 0.03, 0.10) * val_mult))
+		color_mid.append(Color(clampf(0.048 + hue_shift * 0.4, 0.03, 0.11) * val_mult, clampf(0.125 + hue_shift, 0.07, 0.20) * val_mult, clampf(0.065 - hue_shift * 0.2, 0.04, 0.12) * val_mult))
+		color_top.append(Color(clampf(0.062 + hue_shift * 0.3, 0.04, 0.13) * val_mult, clampf(0.150 + hue_shift, 0.09, 0.23) * val_mult, clampf(0.078 - hue_shift * 0.2, 0.05, 0.14) * val_mult))
 
 	if trunk_transforms.is_empty():
 		return
@@ -855,12 +869,13 @@ func _build_coniferous_trees() -> void:
 	cone4.radial_segments = 7
 
 	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.26, 0.19, 0.13)
-	trunk_mat.roughness = 0.96
+	trunk_mat.albedo_color = Color(0.20, 0.14, 0.09)
+	trunk_mat.roughness = 0.97
 
 	var foliage_mat := StandardMaterial3D.new()
 	foliage_mat.vertex_color_use_as_albedo = true
-	foliage_mat.roughness = 0.90
+	foliage_mat.roughness = 0.96
+	foliage_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 
 	_add_multimesh("TreeTrunks", trunk_mesh, trunk_mat, trunk_transforms)
 	_add_multimesh_colored("TreeFoliageTier1", cone1, foliage_mat, tier1_transforms, color_low)
@@ -994,19 +1009,20 @@ func _add_quad(
 	p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3,
 	uv0: Vector2, uv1: Vector2, uv2: Vector2, uv3: Vector2
 ) -> void:
+	# Clockwise (CW) winding from above (+Y) for Godot 4 front faces & upward normals.
 	st.set_uv(uv0)
 	st.add_vertex(p0)
-	st.set_uv(uv2)
-	st.add_vertex(p2)
 	st.set_uv(uv1)
 	st.add_vertex(p1)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
 
 	st.set_uv(uv1)
 	st.add_vertex(p1)
-	st.set_uv(uv2)
-	st.add_vertex(p2)
 	st.set_uv(uv3)
 	st.add_vertex(p3)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
 
 
 func _add_quad_colored(
@@ -1015,25 +1031,26 @@ func _add_quad_colored(
 	uv0: Vector2, uv1: Vector2, uv2: Vector2, uv3: Vector2,
 	c0: Color, c1: Color, c2: Color, c3: Color
 ) -> void:
+	# Clockwise (CW) winding from above (+Y) for Godot 4 front faces & upward normals.
 	st.set_color(c0)
 	st.set_uv(uv0)
 	st.add_vertex(p0)
-	st.set_color(c2)
-	st.set_uv(uv2)
-	st.add_vertex(p2)
 	st.set_color(c1)
 	st.set_uv(uv1)
 	st.add_vertex(p1)
+	st.set_color(c2)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
 
 	st.set_color(c1)
 	st.set_uv(uv1)
 	st.add_vertex(p1)
-	st.set_color(c2)
-	st.set_uv(uv2)
-	st.add_vertex(p2)
 	st.set_color(c3)
 	st.set_uv(uv3)
 	st.add_vertex(p3)
+	st.set_color(c2)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
 
 
 func _create_asphalt_albedo_texture() -> ImageTexture:
