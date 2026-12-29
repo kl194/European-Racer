@@ -7,10 +7,14 @@
 [ext_resource type="PackedScene" path="res://scenes/hud.tscn" id="5_hud"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_carpathian"]
-sky_top_color = Color(0.32, 0.54, 0.78, 1)
-sky_horizon_color = Color(0.73, 0.82, 0.86, 1)
-ground_bottom_color = Color(0.18, 0.25, 0.16, 1)
-ground_horizon_color = Color(0.62, 0.72, 0.74, 1)
+sky_top_color = Color(0.20, 0.42, 0.72, 1)
+sky_horizon_color = Color(0.92, 0.72, 0.56, 1)
+sky_curve = 0.14
+sky_energy_multiplier = 1.08
+ground_bottom_color = Color(0.14, 0.19, 0.13, 1)
+ground_horizon_color = Color(0.68, 0.62, 0.54, 1)
+sun_angle_max = 26.0
+sun_curve = 0.11
 
 [sub_resource type="Sky" id="Sky_carpathian"]
 sky_material = SubResource("ProceduralSkyMaterial_carpathian")
@@ -19,12 +23,33 @@ sky_material = SubResource("ProceduralSkyMaterial_carpathian")
 background_mode = 2
 sky = SubResource("Sky_carpathian")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.65
-tonemap_mode = 2
+ambient_light_sky_contribution = 0.62
+ambient_light_energy = 1.05
+tonemap_mode = 3
+tonemap_exposure = 1.02
+tonemap_white = 6.0
+ssao_enabled = true
+ssao_radius = 1.25
+ssao_intensity = 1.85
+ssao_power = 1.45
+ssao_detail = 0.5
+glow_enabled = true
+glow_intensity = 0.52
+glow_strength = 0.82
+glow_bloom = 0.08
+glow_blend_mode = 1
+glow_hdr_threshold = 1.05
 fog_enabled = true
-fog_light_color = Color(0.72, 0.80, 0.84, 1)
-fog_density = 0.0024
-fog_sky_affect = 0.35
+fog_light_color = Color(0.84, 0.76, 0.68, 1)
+fog_sun_scatter = 0.32
+fog_density = 0.0014
+fog_aerial_perspective = 0.55
+fog_sky_affect = 0.32
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0018
+volumetric_fog_albedo = Color(0.92, 0.86, 0.78, 1)
+volumetric_fog_anisotropy = 0.45
+volumetric_fog_length = 380.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -33,10 +58,17 @@ script = ExtResource("1_main")
 environment = SubResource("Environment_carpathian")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.848048, -0.340804, 0.405793, 0, 0.766044, 0.642788, -0.529919, -0.545115, 0.649642, 0, 40, 0)
-light_color = Color(1, 0.96, 0.88, 1)
-light_energy = 1.15
+transform = Transform3D(0.788011, -0.351853, 0.505161, 0, 0.820477, 0.571679, -0.615661, -0.450490, 0.646545, 0, 60, 0)
+light_color = Color(1, 0.91, 0.78, 1)
+light_energy = 1.45
+light_angular_distance = 0.65
 shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.25
+directional_shadow_mode = 2
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.82
+directional_shadow_max_distance = 240.0
 
 [node name="Track" type="Path3D" parent="."]
 script = ExtResource("2_track")
@@ -45,6 +77,7 @@ script = ExtResource("2_track")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
 
 [node name="ChaseCamera" type="Camera3D" parent="."]
+far = 2200.0
 current = true
 script = ExtResource("4_cam")
 target_path = NodePath("../Car")

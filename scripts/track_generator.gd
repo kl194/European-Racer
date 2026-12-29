@@ -1,19 +1,20 @@
 extends Path3D
 class_name TrackGenerator
-## Procedural closed-loop track generator built from Path3D (Curve3D).
-## Generates asphalt road with procedural lane markings, shoulders, embankment,
-## metal guardrails with collision, start/finish gate, sector checkpoints,
-## and low-poly Carpathian hills + coniferous trees.
+## Procedural closed-loop Carpathian mountain track generator built from Path3D (Curve3D).
+## Generates asphalt road with procedural PBR maps & lane markings, gravel shoulders,
+## gentle blended embankment, metal guardrails with collision, continuous mountain
+## terrain to the horizon with collision, dense multi-tier coniferous forest,
+## roadside boulders, kilometer marker posts, start/finish gate, and sector checkpoints.
 
 signal start_finish_crossed(body: Node3D)
 signal checkpoint_crossed(index: int, body: Node3D)
 
 @export_group("Road Dimensions")
-@export var road_width: float = 10.0
-@export var shoulder_width: float = 2.4
-@export var shoulder_drop: float = 0.25
-@export var skirt_width: float = 6.5
-@export var skirt_drop: float = 8.0
+@export var road_width: float = 10.2
+@export var shoulder_width: float = 2.6
+@export var shoulder_drop: float = 0.20
+@export var skirt_width: float = 4.2
+@export var skirt_drop: float = 1.65
 @export var sample_spacing: float = 4.0
 
 @export_group("Guardrails")
@@ -23,10 +24,15 @@ signal checkpoint_crossed(index: int, body: Node3D)
 @export var post_interval: int = 2
 
 @export_group("Environment")
-@export var tree_count: int = 260
-@export var tree_min_distance_from_road: float = 10.5
-@export var terrain_radius: float = 280.0
+@export var tree_count: int = 1400
+@export var rock_count: int = 260
+@export var km_post_spacing: float = 60.0
+@export var tree_min_clearance_from_guardrail: float = 4.8
+@export var terrain_radius: float = 1200.0
+@export var terrain_grid_size: int = 120
 @export var random_seed: int = 1987 # ZAZ Tavria birth year
+
+const SPATIAL_CELL_SIZE: float = 36.0
 
 var _generated_root: Node3D
 var _sample_points: Array[Vector3] = []
@@ -34,6 +40,13 @@ var _sample_forwards: Array[Vector3] = []
 var _sample_rights: Array[Vector3] = []
 var _sample_distances: Array[float] = []
 var _total_length: float = 0.0
+
+var _track_center: Vector2 = Vector2.ZERO
+var _spatial_grid: Dictionary = {}
+
+var _noise_base: FastNoiseLite
+var _noise_detail: FastNoiseLite
+var _noise_ridge: FastNoiseLite
 
 
 func _ready() -> void:
@@ -51,18 +64,22 @@ func generate_track() -> void:
 	_generated_root.name = "GeneratedTrack"
 	add_child(_generated_root)
 
+	_init_terrain_noise()
 	_bake_samples()
 	if _sample_points.size() < 4:
 		push_warning("TrackGenerator: curve has too few samples.")
 		return
 
+	_build_spatial_grid()
 	_build_road_mesh_and_collision()
 	_build_shoulders_and_embankment()
 	_build_guardrails()
 	_build_start_finish_gate()
 	_build_checkpoints()
-	_build_carpathian_hills()
+	_build_carpathian_terrain_and_collision()
+	_build_kilometer_posts()
 	_build_coniferous_trees()
+	_build_roadside_boulders()
 
 
 func get_spawn_transform() -> Transform3D:
@@ -79,24 +96,62 @@ func get_spawn_transform() -> Transform3D:
 	return Transform3D(basis, pos)
 
 
+func _init_terrain_noise() -> void:
+	_noise_base = FastNoiseLite.new()
+	_noise_base.seed = random_seed
+	_noise_base.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise_base.frequency = 0.0020
+	_noise_base.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_noise_base.fractal_octaves = 4
+	_noise_base.fractal_lacunarity = 2.05
+	_noise_base.fractal_gain = 0.50
+
+	_noise_detail = FastNoiseLite.new()
+	_noise_detail.seed = random_seed + 101
+	_noise_detail.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise_detail.frequency = 0.0115
+	_noise_detail.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_noise_detail.fractal_octaves = 3
+	_noise_detail.fractal_gain = 0.45
+
+	_noise_ridge = FastNoiseLite.new()
+	_noise_ridge.seed = random_seed + 257
+	_noise_ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise_ridge.frequency = 0.0014
+	_noise_ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_noise_ridge.fractal_octaves = 3
+	_noise_ridge.fractal_gain = 0.48
+
+
 func _create_default_carpathian_curve() -> void:
 	curve = Curve3D.new()
-	# Closed serpentine mountain loop (~850m) with sweeping curves and gentle elevation.
+	# Expanded closed Carpathian mountain loop (~2.2 km):
+	# Long high-speed opening straight, sweeping ridge arcs, S-bend, and two wide hairpins.
 	var pts: Array[Vector3] = [
-		Vector3(0, 0, 0),
-		Vector3(0, 1, 55),
-		Vector3(18, 4, 110),
-		Vector3(62, 8, 138),
-		Vector3(115, 11, 120),
-		Vector3(138, 14, 72),
-		Vector3(106, 16, 26),
-		Vector3(78, 15, -18),
-		Vector3(118, 12, -68),
-		Vector3(130, 8, -124),
-		Vector3(82, 4, -158),
-		Vector3(24, 1, -138),
-		Vector3(-18, -1, -92),
-		Vector3(-6, -1, -46),
+		Vector3(0, 0, 0),            # Start/Finish straight heading +Z
+		Vector3(0, 1.5, 95),         # Fast opening straight
+		Vector3(22, 4, 195),         # Sweeping right arc
+		Vector3(95, 8, 258),
+		Vector3(195, 13, 275),       # Fast ridge crest
+		Vector3(295, 17, 235),
+		Vector3(335, 22, 150),       # Approach to Hairpin 1
+		Vector3(285, 26, 82),        # Long sweeping Hairpin 1 apex
+		Vector3(215, 29, 98),        # Climbing exit from Hairpin 1
+		Vector3(165, 30, 48),        # Technical S-bend
+		Vector3(195, 27, -28),
+		Vector3(275, 23, -72),       # Sweeping valley descent
+		Vector3(330, 18, -155),
+		Vector3(305, 13, -255),      # Fast outer arc
+		Vector3(210, 9, -315),
+		Vector3(95, 6, -295),        # Approach to Hairpin 2
+		Vector3(38, 8, -225),        # Long sweeping Hairpin 2 apex
+		Vector3(-28, 11, -245),      # Climbing exit from Hairpin 2
+		Vector3(-115, 10, -290),
+		Vector3(-205, 6, -248),      # Long western high-speed section
+		Vector3(-225, 2, -145),
+		Vector3(-165, -1, -68),
+		Vector3(-75, -1, -68),       # Final sweeper onto main straight
+		Vector3(-18, -0.5, -36),
 	]
 	for p in pts:
 		curve.add_point(p)
@@ -133,11 +188,22 @@ func _bake_samples() -> void:
 	var count: int = maxi(16, int(ceil(_total_length / sample_spacing)))
 	var step: float = _total_length / float(count)
 
+	var min_x: float = INF
+	var max_x: float = -INF
+	var min_z: float = INF
+	var max_z: float = -INF
+
 	for i in range(count):
 		var d: float = float(i) * step
 		var p: Vector3 = closed_curve.sample_baked(d, true)
 		_sample_points.append(p)
 		_sample_distances.append(d)
+		min_x = minf(min_x, p.x)
+		max_x = maxf(max_x, p.x)
+		min_z = minf(min_z, p.z)
+		max_z = maxf(max_z, p.z)
+
+	_track_center = Vector2((min_x + max_x) * 0.5, (min_z + max_z) * 0.5)
 
 	for i in range(count):
 		var prev_p: Vector3 = _sample_points[(i - 1 + count) % count]
@@ -148,6 +214,45 @@ func _bake_samples() -> void:
 		var right: Vector3 = Vector3.UP.cross(fwd).normalized()
 		_sample_forwards.append(fwd)
 		_sample_rights.append(right)
+
+
+func _build_spatial_grid() -> void:
+	_spatial_grid.clear()
+	for i in range(_sample_points.size()):
+		var p: Vector3 = _sample_points[i]
+		var key := Vector2i(int(floor(p.x / SPATIAL_CELL_SIZE)), int(floor(p.z / SPATIAL_CELL_SIZE)))
+		if not _spatial_grid.has(key):
+			_spatial_grid[key] = []
+		var bucket: Array = _spatial_grid[key]
+		bucket.append(i)
+
+
+## Returns Vector2(horizontal_dist_to_road, road_y_at_closest_point) using spatial buckets.
+## Falls back to a large distance if outside the neighborhood radius.
+func _query_nearest_road(wx: float, wz: float, search_cells: int = 2) -> Vector2:
+	var cx: int = int(floor(wx / SPATIAL_CELL_SIZE))
+	var cz: int = int(floor(wz / SPATIAL_CELL_SIZE))
+	var best_d_sq: float = INF
+	var best_y: float = 0.0
+
+	for dz in range(-search_cells, search_cells + 1):
+		for dx in range(-search_cells, search_cells + 1):
+			var key := Vector2i(cx + dx, cz + dz)
+			if not _spatial_grid.has(key):
+				continue
+			var bucket: Array = _spatial_grid[key]
+			for idx in bucket:
+				var sp: Vector3 = _sample_points[idx]
+				var rx: float = wx - sp.x
+				var rz: float = wz - sp.z
+				var d_sq: float = rx * rx + rz * rz
+				if d_sq < best_d_sq:
+					best_d_sq = d_sq
+					best_y = sp.y
+
+	if best_d_sq == INF:
+		return Vector2(9999.0, 0.0)
+	return Vector2(sqrt(best_d_sq), best_y)
 
 
 func _build_road_mesh_and_collision() -> void:
@@ -166,8 +271,8 @@ func _build_road_mesh_and_collision() -> void:
 		var p2: Vector3 = _sample_points[j] - _sample_rights[j] * half_w
 		var p3: Vector3 = _sample_points[j] + _sample_rights[j] * half_w
 
-		var v0: float = _sample_distances[i] * 0.12
-		var v1: float = (_total_length if j == 0 else _sample_distances[j]) * 0.12
+		var v0: float = _sample_distances[i] * 0.11
+		var v1: float = (_total_length if j == 0 else _sample_distances[j]) * 0.11
 
 		_add_quad(st, p0, p1, p2, p3, Vector2(0.0, v0), Vector2(1.0, v0), Vector2(0.0, v1), Vector2(1.0, v1))
 
@@ -182,8 +287,13 @@ func _build_road_mesh_and_collision() -> void:
 	var mesh: ArrayMesh = st.commit()
 
 	var road_mat := StandardMaterial3D.new()
-	road_mat.albedo_texture = _create_asphalt_texture()
-	road_mat.roughness = 0.88
+	road_mat.albedo_texture = _create_asphalt_albedo_texture()
+	road_mat.normal_enabled = true
+	road_mat.normal_scale = 0.65
+	road_mat.normal_texture = _create_noise_normal_texture(256, 0.08, 4.0, 401)
+	road_mat.roughness = 1.0
+	road_mat.roughness_texture = _create_noise_roughness_texture(256, 0.06, 0.72, 0.94, 402)
+	road_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	road_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var mesh_inst := MeshInstance3D.new()
@@ -214,8 +324,8 @@ func _build_shoulders_and_embankment() -> void:
 
 	for i in range(n):
 		var j: int = (i + 1) % n
-		var v0: float = _sample_distances[i] * 0.1
-		var v1: float = (_total_length if j == 0 else _sample_distances[j]) * 0.1
+		var v0: float = _sample_distances[i] * 0.14
+		var v1: float = (_total_length if j == 0 else _sample_distances[j]) * 0.14
 
 		for side in [-1.0, 1.0]:
 			var inner_i: Vector3 = _sample_points[i] + _sample_rights[i] * (half_w * side)
@@ -235,6 +345,7 @@ func _build_shoulders_and_embankment() -> void:
 			shoulder_faces.append(inner_j)
 			shoulder_faces.append(outer_j)
 
+			# Short soft grass berm that tucks gently into the flattened terrain below.
 			var skirt_i: Vector3 = outer_i + _sample_rights[i] * (skirt_width * side) + Vector3.DOWN * skirt_drop
 			var skirt_j: Vector3 = outer_j + _sample_rights[j] * (skirt_width * side) + Vector3.DOWN * skirt_drop
 			if side > 0.0:
@@ -244,7 +355,11 @@ func _build_shoulders_and_embankment() -> void:
 
 	st_shoulder.generate_normals()
 	var shoulder_mat := StandardMaterial3D.new()
-	shoulder_mat.albedo_color = Color(0.39, 0.35, 0.29) # Carpathian gravel shoulder
+	shoulder_mat.albedo_color = Color(0.46, 0.41, 0.34)
+	shoulder_mat.albedo_texture = _create_noise_albedo_texture(128, 0.12, Color(0.68, 0.62, 0.54), Color(0.95, 0.90, 0.82), 501)
+	shoulder_mat.normal_enabled = true
+	shoulder_mat.normal_scale = 0.75
+	shoulder_mat.normal_texture = _create_noise_normal_texture(128, 0.16, 5.5, 502)
 	shoulder_mat.roughness = 0.96
 	shoulder_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -266,7 +381,11 @@ func _build_shoulders_and_embankment() -> void:
 
 	st_skirt.generate_normals()
 	var skirt_mat := StandardMaterial3D.new()
-	skirt_mat.albedo_color = Color(0.22, 0.31, 0.17) # Grassy slope embankment
+	skirt_mat.albedo_color = Color(0.24, 0.33, 0.18)
+	skirt_mat.albedo_texture = _create_noise_albedo_texture(128, 0.08, Color(0.75, 0.80, 0.72), Color(1.0, 1.0, 0.96), 601)
+	skirt_mat.normal_enabled = true
+	skirt_mat.normal_scale = 0.55
+	skirt_mat.normal_texture = _create_noise_normal_texture(128, 0.12, 4.5, 602)
 	skirt_mat.roughness = 0.98
 	skirt_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -286,18 +405,18 @@ func _build_guardrails() -> void:
 	var rail_faces := PackedVector3Array()
 
 	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.74, 0.76, 0.78)
-	rail_mat.metallic = 0.55
-	rail_mat.roughness = 0.45
+	rail_mat.albedo_color = Color(0.76, 0.78, 0.80)
+	rail_mat.metallic = 0.58
+	rail_mat.roughness = 0.42
 	rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var post_mat := StandardMaterial3D.new()
-	post_mat.albedo_color = Color(0.32, 0.34, 0.36)
-	post_mat.metallic = 0.4
-	post_mat.roughness = 0.6
+	post_mat.albedo_color = Color(0.30, 0.32, 0.35)
+	post_mat.metallic = 0.42
+	post_mat.roughness = 0.58
 
 	var post_mesh := BoxMesh.new()
-	post_mesh.size = Vector3(0.14, guardrail_height + 0.12, 0.14)
+	post_mesh.size = Vector3(0.14, guardrail_height + 0.16, 0.14)
 
 	var post_transforms: Array[Transform3D] = []
 
@@ -306,23 +425,23 @@ func _build_guardrails() -> void:
 		for side in [-1.0, 1.0]:
 			var base_i: Vector3 = _sample_points[i] + _sample_rights[i] * (edge_dist * side)
 			var base_j: Vector3 = _sample_points[j] + _sample_rights[j] * (edge_dist * side)
-			var bot_i: Vector3 = base_i + Vector3.UP * 0.40
+			var bot_i: Vector3 = base_i + Vector3.UP * 0.38
 			var top_i: Vector3 = base_i + Vector3.UP * guardrail_height
-			var bot_j: Vector3 = base_j + Vector3.UP * 0.40
+			var bot_j: Vector3 = base_j + Vector3.UP * 0.38
 			var top_j: Vector3 = base_j + Vector3.UP * guardrail_height
 
 			# Inner beam face
 			_add_quad(rail_st, bot_i, top_i, bot_j, top_j, Vector2(0, 0), Vector2(0, 1), Vector2(1, 0), Vector2(1, 1))
-			# Top cap strip for low-poly thickness feel
+			# Top cap strip for thickness
 			var out_i: Vector3 = _sample_rights[i] * (guardrail_thickness * side)
 			var out_j: Vector3 = _sample_rights[j] * (guardrail_thickness * side)
 			_add_quad(rail_st, top_i, top_i + out_i, top_j, top_j + out_j, Vector2(0, 0), Vector2(0, 1), Vector2(1, 0), Vector2(1, 1))
 
 			# Collision wall (tall enough to keep cars from hopping over on bumps)
-			var col_bot_i: Vector3 = base_i + Vector3.DOWN * 0.3
-			var col_top_i: Vector3 = base_i + Vector3.UP * 1.4
-			var col_bot_j: Vector3 = base_j + Vector3.DOWN * 0.3
-			var col_top_j: Vector3 = base_j + Vector3.UP * 1.4
+			var col_bot_i: Vector3 = base_i + Vector3.DOWN * 0.35
+			var col_top_i: Vector3 = base_i + Vector3.UP * 1.45
+			var col_bot_j: Vector3 = base_j + Vector3.DOWN * 0.35
+			var col_top_j: Vector3 = base_j + Vector3.UP * 1.45
 			rail_faces.append(col_bot_i)
 			rail_faces.append(col_bot_j)
 			rail_faces.append(col_top_i)
@@ -331,7 +450,7 @@ func _build_guardrails() -> void:
 			rail_faces.append(col_top_j)
 
 			if i % post_interval == 0:
-				var p_pos: Vector3 = base_i + Vector3.UP * (guardrail_height * 0.45) + out_i * 0.7
+				var p_pos: Vector3 = base_i + Vector3.UP * (guardrail_height * 0.44) + out_i * 0.7
 				var basis := Basis(_sample_rights[i], Vector3.UP, _sample_forwards[i])
 				post_transforms.append(Transform3D(basis, p_pos))
 
@@ -352,18 +471,7 @@ func _build_guardrails() -> void:
 	rail_body.add_child(rail_col)
 	_generated_root.add_child(rail_body)
 
-	# Posts rendered cleanly via MultiMeshInstance3D.
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = post_mesh
-	mm.instance_count = post_transforms.size()
-	for k in range(post_transforms.size()):
-		mm.set_instance_transform(k, post_transforms[k])
-	var posts_inst := MultiMeshInstance3D.new()
-	posts_inst.name = "GuardrailPosts"
-	posts_inst.multimesh = mm
-	posts_inst.material_override = post_mat
-	_generated_root.add_child(posts_inst)
+	_add_multimesh("GuardrailPosts", post_mesh, post_mat, post_transforms)
 
 
 func _build_start_finish_gate() -> void:
@@ -377,33 +485,33 @@ func _build_start_finish_gate() -> void:
 
 	var pillar_mat := StandardMaterial3D.new()
 	pillar_mat.albedo_color = Color(0.86, 0.86, 0.84)
-	pillar_mat.roughness = 0.5
+	pillar_mat.roughness = 0.52
 
 	var banner_mat := StandardMaterial3D.new()
 	banner_mat.albedo_texture = _create_checker_texture()
-	banner_mat.roughness = 0.6
+	banner_mat.roughness = 0.62
 
 	var half_span: float = road_width * 0.5 + 0.75
 	for side in [-1.0, 1.0]:
 		var p_mesh := BoxMesh.new()
-		p_mesh.size = Vector3(0.5, 5.2, 0.5)
+		p_mesh.size = Vector3(0.55, 5.4, 0.55)
 		var p_inst := MeshInstance3D.new()
 		p_inst.mesh = p_mesh
-		p_inst.position = Vector3(half_span * side, 2.6, 0.0)
+		p_inst.position = Vector3(half_span * side, 2.7, 0.0)
 		p_inst.material_override = pillar_mat
 		gate.add_child(p_inst)
 
 	var b_mesh := BoxMesh.new()
-	b_mesh.size = Vector3(half_span * 2.0 + 0.6, 1.1, 0.45)
+	b_mesh.size = Vector3(half_span * 2.0 + 0.7, 1.15, 0.45)
 	var b_inst := MeshInstance3D.new()
 	b_inst.mesh = b_mesh
-	b_inst.position = Vector3(0.0, 4.9, 0.0)
+	b_inst.position = Vector3(0.0, 5.05, 0.0)
 	b_inst.material_override = banner_mat
 	gate.add_child(b_inst)
 
 	# Paint a crisp checkered start line on the road surface slightly ahead of spawn.
 	var line_mesh := BoxMesh.new()
-	line_mesh.size = Vector3(road_width - 0.6, 0.03, 1.4)
+	line_mesh.size = Vector3(road_width - 0.6, 0.03, 1.45)
 	var line_inst := MeshInstance3D.new()
 	line_inst.mesh = line_mesh
 	line_inst.position = Vector3(0.0, 0.02, 2.2)
@@ -445,58 +553,207 @@ func _build_checkpoints() -> void:
 		_generated_root.add_child(area)
 
 
-func _build_carpathian_hills() -> void:
-	var grid_size: int = 34
-	var step: float = (terrain_radius * 2.0) / float(grid_size)
+func _warped_grid_coord(i: int, grid_size: int, radius: float, center: float) -> float:
+	# Dense vertex spacing near the track (~9m), stretching smoothly to the horizon (~1200m) with no seams.
+	var t: float = (float(i) / float(grid_size)) * 2.0 - 1.0
+	var warped: float = signf(t) * (absf(t) * 0.42 + absf(t) * absf(t) * absf(t) * 0.58)
+	return center + warped * radius
+
+
+func _build_carpathian_terrain_and_collision() -> void:
+	var g: int = terrain_grid_size
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var heights: Array = []
-	for gz in range(grid_size + 1):
-		var row: Array = []
-		for gx in range(grid_size + 1):
-			var wx: float = -terrain_radius + float(gx) * step
-			var wz: float = -terrain_radius + float(gz) * step
-			var wy: float = _sample_hill_height(wx, wz)
-			row.append(Vector3(wx, wy, wz))
-		heights.append(row)
+	var positions: Array = []
+	var uvs: Array = []
+	for gz in range(g + 1):
+		var row_pos: Array = []
+		var row_uv: Array = []
+		var wz: float = _warped_grid_coord(gz, g, terrain_radius, _track_center.y)
+		for gx in range(g + 1):
+			var wx: float = _warped_grid_coord(gx, g, terrain_radius, _track_center.x)
+			var wy: float = _sample_terrain_height(wx, wz)
+			row_pos.append(Vector3(wx, wy, wz))
+			row_uv.append(Vector2(wx * 0.032, wz * 0.032))
+		positions.append(row_pos)
+		uvs.append(row_uv)
 
-	for gz in range(grid_size):
-		for gx in range(grid_size):
-			var p0: Vector3 = heights[gz][gx]
-			var p1: Vector3 = heights[gz][gx + 1]
-			var p2: Vector3 = heights[gz + 1][gx]
-			var p3: Vector3 = heights[gz + 1][gx + 1]
-			_add_quad(st, p0, p1, p2, p3, Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1))
+	var collision_faces := PackedVector3Array()
+
+	for gz in range(g):
+		for gx in range(g):
+			var p0: Vector3 = positions[gz][gx]
+			var p1: Vector3 = positions[gz][gx + 1]
+			var p2: Vector3 = positions[gz + 1][gx]
+			var p3: Vector3 = positions[gz + 1][gx + 1]
+
+			var uv0: Vector2 = uvs[gz][gx]
+			var uv1: Vector2 = uvs[gz][gx + 1]
+			var uv2: Vector2 = uvs[gz + 1][gx]
+			var uv3: Vector2 = uvs[gz + 1][gx + 1]
+
+			var n0: Vector3 = (p2 - p0).cross(p1 - p0).normalized()
+			var n1: Vector3 = (p2 - p1).cross(p3 - p1).normalized()
+			var slope0: float = 1.0 - absf(n0.y)
+			var slope1: float = 1.0 - absf(n1.y)
+
+			var c0: Color = _terrain_vertex_color(p0, slope0)
+			var c1: Color = _terrain_vertex_color(p1, slope0)
+			var c2: Color = _terrain_vertex_color(p2, slope0)
+			var c3: Color = _terrain_vertex_color(p3, slope1)
+
+			_add_quad_colored(st, p0, p1, p2, p3, uv0, uv1, uv2, uv3, c0, c1, c2, c3)
+
+			collision_faces.append(p0)
+			collision_faces.append(p2)
+			collision_faces.append(p1)
+			collision_faces.append(p1)
+			collision_faces.append(p2)
+			collision_faces.append(p3)
 
 	st.generate_normals()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.20, 0.30, 0.16) # Deep Carpathian green
-	mat.roughness = 0.98
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var terrain_mat := StandardMaterial3D.new()
+	terrain_mat.vertex_color_use_as_albedo = true
+	terrain_mat.albedo_texture = _create_noise_albedo_texture(256, 0.09, Color(0.80, 0.82, 0.78), Color(1.0, 1.0, 0.96), 701)
+	terrain_mat.normal_enabled = true
+	terrain_mat.normal_scale = 0.85
+	terrain_mat.normal_texture = _create_noise_normal_texture(256, 0.14, 6.5, 702)
+	terrain_mat.roughness = 1.0
+	terrain_mat.roughness_texture = _create_noise_roughness_texture(256, 0.08, 0.84, 0.99, 703)
+	terrain_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	var inst := MeshInstance3D.new()
-	inst.name = "CarpathianHills"
+	inst.name = "CarpathianTerrain"
 	inst.mesh = st.commit()
-	inst.material_override = mat
+	inst.material_override = terrain_mat
 	_generated_root.add_child(inst)
 
+	# Solid terrain collision so the car can never fall into the void.
+	var static_body := StaticBody3D.new()
+	static_body.name = "TerrainCollision"
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(collision_faces)
+	shape.backface_collision = true
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	static_body.add_child(col)
+	_generated_root.add_child(static_body)
 
-func _sample_hill_height(wx: float, wz: float) -> float:
-	# Keep the central track valley lower than the road, rising into scenic ridges around the perimeter.
-	var dist_from_center: float = Vector2(wx, wz).length()
-	var base: float = -5.5
-	var ridge_factor: float = clampf((dist_from_center - 145.0) / 110.0, 0.0, 1.0)
-	var rolling: float = sin(wx * 0.018) * cos(wz * 0.021) * 14.0 + sin((wx + wz) * 0.012) * 11.0
-	var mountains: float = ridge_factor * ridge_factor * (38.0 + absf(sin(wx * 0.015 - wz * 0.013)) * 28.0)
-	var h: float = base + rolling * (0.25 + ridge_factor * 0.75) + mountains
-	# Ensure hills never poke through the asphalt road.
-	for i in range(0, _sample_points.size(), 2):
-		var sp: Vector3 = _sample_points[i]
-		var d_sq: float = (wx - sp.x) * (wx - sp.x) + (wz - sp.z) * (wz - sp.z)
-		if d_sq < 900.0:
-			h = minf(h, sp.y - 4.2)
+
+func _terrain_vertex_color(p: Vector3, slope: float) -> Color:
+	var n_var: float = _noise_detail.get_noise_2d(p.x * 0.8, p.z * 0.8) * 0.5 + 0.5
+	var meadow := Color(0.24, 0.36, 0.16)
+	var deep_forest := Color(0.14, 0.25, 0.13)
+	var highland_grass := Color(0.28, 0.34, 0.18)
+	var rock := Color(0.38, 0.36, 0.33)
+	var peak_rock := Color(0.50, 0.49, 0.46)
+
+	var base: Color = deep_forest.lerp(meadow, clampf(n_var * 0.85, 0.0, 1.0))
+	var elev_t: float = clampf((p.y - 25.0) / 95.0, 0.0, 1.0)
+	base = base.lerp(highland_grass, elev_t * 0.6)
+
+	var rock_t: float = clampf((slope - 0.18) / 0.24, 0.0, 1.0)
+	base = base.lerp(rock, rock_t * 0.85)
+
+	var peak_t: float = clampf((p.y - 105.0) / 95.0, 0.0, 1.0)
+	base = base.lerp(peak_rock, peak_t * 0.72)
+
+	return base
+
+
+func _sample_terrain_height(wx: float, wz: float) -> float:
+	var dist_from_center: float = Vector2(wx, wz).distance_to(_track_center)
+	var base_n: float = _noise_base.get_noise_2d(wx, wz)
+	var detail_n: float = _noise_detail.get_noise_2d(wx, wz)
+	var ridge_n: float = _noise_ridge.get_noise_2d(wx, wz)
+
+	# Valley near the road rising into dramatic Carpathian mountain ridges to the horizon.
+	var ridge_factor: float = clampf((dist_from_center - 290.0) / 560.0, 0.0, 1.0)
+	var ridge_curve: float = ridge_factor * ridge_factor
+	var rolling: float = base_n * 24.0 + detail_n * 6.0
+	var mountains: float = ridge_curve * (145.0 + maxf(ridge_n, -0.2) * 115.0 + base_n * 42.0)
+	var h: float = -3.0 + rolling * (0.45 + ridge_factor * 0.9) + mountains
+
+	# Smoothly flatten terrain along the entire road corridor so the road sits naturally on the ground.
+	var road_info: Vector2 = _query_nearest_road(wx, wz, 2)
+	var dist_to_road: float = road_info.x
+	var road_y: float = road_info.y
+
+	var inner_flat: float = road_width * 0.5 + shoulder_width + 1.0
+	var outer_blend: float = inner_flat + 28.0
+	if dist_to_road < outer_blend:
+		var target_y: float = road_y - shoulder_drop - 0.16
+		var t: float = clampf((dist_to_road - inner_flat) / (outer_blend - inner_flat), 0.0, 1.0)
+		var smooth_t: float = t * t * (3.0 - 2.0 * t)
+		h = lerpf(target_y, h, smooth_t)
+		# Guarantee road surface & shoulders never get buried on tight hairpins.
+		if dist_to_road < inner_flat + 3.5:
+			h = minf(h, target_y + 0.06)
+
 	return h
+
+
+func _build_kilometer_posts() -> void:
+	if km_post_spacing <= 10.0:
+		return
+
+	var post_transforms: Array[Transform3D] = []
+	var cap_transforms: Array[Transform3D] = []
+	var reflector_transforms: Array[Transform3D] = []
+
+	var edge_offset: float = road_width * 0.5 + shoulder_width - 0.35
+	var next_dist: float = 25.0
+	var side_toggle: int = 0
+
+	for i in range(_sample_points.size()):
+		var d: float = _sample_distances[i]
+		if d < next_dist:
+			continue
+		next_dist += km_post_spacing
+		var side: float = -1.0 if (side_toggle % 2 == 0) else 1.0
+		side_toggle += 1
+
+		var sp: Vector3 = _sample_points[i]
+		var right: Vector3 = _sample_rights[i]
+		var fwd: Vector3 = _sample_forwards[i]
+		var pos: Vector3 = sp + right * (edge_offset * side)
+		var ground_y: float = _sample_terrain_height(pos.x, pos.z)
+		var base_y: float = maxf(ground_y, sp.y - shoulder_drop - 0.12)
+		var basis := Basis(right, Vector3.UP, fwd)
+
+		post_transforms.append(Transform3D(basis, Vector3(pos.x, base_y + 0.42, pos.z)))
+		cap_transforms.append(Transform3D(basis, Vector3(pos.x, base_y + 0.88, pos.z)))
+		reflector_transforms.append(Transform3D(basis, Vector3(pos.x, base_y + 0.72, pos.z) - right * (0.08 * side)))
+
+	if post_transforms.is_empty():
+		return
+
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.16, 0.90, 0.14)
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.84, 0.83, 0.79)
+	post_mat.roughness = 0.86
+
+	var cap_mesh := BoxMesh.new()
+	cap_mesh.size = Vector3(0.17, 0.14, 0.15)
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color = Color(0.14, 0.14, 0.16)
+	cap_mat.roughness = 0.65
+
+	var refl_mesh := BoxMesh.new()
+	refl_mesh.size = Vector3(0.03, 0.12, 0.08)
+	var refl_mat := StandardMaterial3D.new()
+	refl_mat.albedo_color = Color(0.95, 0.25, 0.15)
+	refl_mat.emission_enabled = true
+	refl_mat.emission = Color(0.95, 0.22, 0.12)
+	refl_mat.emission_energy_multiplier = 0.9
+	refl_mat.roughness = 0.3
+
+	_add_multimesh("KilometerPosts", post_mesh, post_mat, post_transforms)
+	_add_multimesh("KilometerPostCaps", cap_mesh, cap_mat, cap_transforms)
+	_add_multimesh("KilometerPostReflectors", refl_mesh, refl_mat, reflector_transforms)
 
 
 func _build_coniferous_trees() -> void:
@@ -504,83 +761,196 @@ func _build_coniferous_trees() -> void:
 	rng.seed = random_seed
 
 	var trunk_transforms: Array[Transform3D] = []
-	var foliage_low_transforms: Array[Transform3D] = []
-	var foliage_mid_transforms: Array[Transform3D] = []
-	var foliage_top_transforms: Array[Transform3D] = []
+	var tier1_transforms: Array[Transform3D] = []
+	var tier2_transforms: Array[Transform3D] = []
+	var tier3_transforms: Array[Transform3D] = []
+	var tier4_transforms: Array[Transform3D] = []
 
+	var color_low: Array[Color] = []
+	var color_mid: Array[Color] = []
+	var color_top: Array[Color] = []
+
+	var min_dist: float = road_width * 0.5 + guardrail_offset + tree_min_clearance_from_guardrail
+	var sample_count: int = _sample_points.size()
 	var attempts: int = 0
-	var min_d_sq: float = tree_min_distance_from_road * tree_min_distance_from_road
+	var max_attempts: int = tree_count * 10
 
-	while trunk_transforms.size() < tree_count and attempts < tree_count * 12:
+	while trunk_transforms.size() < tree_count and attempts < max_attempts:
 		attempts += 1
-		var angle: float = rng.randf_range(0.0, TAU)
-		var radius: float = rng.randf_range(16.0, terrain_radius * 0.88)
-		var tx: float = cos(angle) * radius
-		var tz: float = sin(angle) * radius
+		var tx: float
+		var tz: float
+		if rng.randf() < 0.78:
+			# Lush dense forest framing the road corridor.
+			var sp: Vector3 = _sample_points[rng.randi() % sample_count]
+			var side_angle: float = rng.randf_range(0.0, TAU)
+			var offset_dist: float = rng.randf_range(min_dist, 125.0)
+			tx = sp.x + cos(side_angle) * offset_dist
+			tz = sp.z + sin(side_angle) * offset_dist
+		else:
+			# Distant slopes across the valley.
+			var angle: float = rng.randf_range(0.0, TAU)
+			var radius: float = rng.randf_range(120.0, 560.0)
+			tx = _track_center.x + cos(angle) * radius
+			tz = _track_center.y + sin(angle) * radius
 
-		var too_close: bool = false
-		for sp in _sample_points:
-			var dx: float = tx - sp.x
-			var dz: float = tz - sp.z
-			if dx * dx + dz * dz < min_d_sq:
-				too_close = true
-				break
-		if too_close:
+		var road_info: Vector2 = _query_nearest_road(tx, tz, 2)
+		if road_info.x < min_dist:
 			continue
 
-		var ty: float = _sample_hill_height(tx, tz) - 0.3
-		var s: float = rng.randf_range(0.85, 1.85)
-		var yaw: float = rng.randf_range(0.0, TAU)
-		var b := Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s))
+		var ty: float = _sample_terrain_height(tx, tz) - 0.35
+		# Keep trees below the rocky alpine peaks.
+		if ty > 112.0:
+			continue
 
-		trunk_transforms.append(Transform3D(b, Vector3(tx, ty + 1.4 * s, tz)))
-		foliage_low_transforms.append(Transform3D(b, Vector3(tx, ty + 3.2 * s, tz)))
-		foliage_mid_transforms.append(Transform3D(b, Vector3(tx, ty + 4.9 * s, tz)))
-		foliage_top_transforms.append(Transform3D(b, Vector3(tx, ty + 6.4 * s, tz)))
+		var s: float = rng.randf_range(0.7, 1.6)
+		var sy: float = s * rng.randf_range(0.88, 1.24)
+		var yaw: float = rng.randf_range(0.0, TAU)
+		var lean_x: float = rng.randf_range(-0.045, 0.045)
+		var lean_z: float = rng.randf_range(-0.045, 0.045)
+		var b := Basis.from_euler(Vector3(lean_x, yaw, lean_z)).scaled(Vector3(s, sy, s))
+
+		trunk_transforms.append(Transform3D(b, Vector3(tx, ty + 1.35 * sy, tz)))
+		tier1_transforms.append(Transform3D(b, Vector3(tx, ty + 2.55 * sy, tz)))
+		tier2_transforms.append(Transform3D(b, Vector3(tx, ty + 4.05 * sy, tz)))
+		tier3_transforms.append(Transform3D(b, Vector3(tx, ty + 5.35 * sy, tz)))
+		tier4_transforms.append(Transform3D(b, Vector3(tx, ty + 6.50 * sy, tz)))
+
+		var hue_shift: float = rng.randf_range(-0.035, 0.035)
+		var val_mult: float = rng.randf_range(0.78, 1.22)
+		color_low.append(Color(clampf(0.10 + hue_shift * 0.6, 0.05, 0.25) * val_mult, clampf(0.22 + hue_shift, 0.12, 0.38) * val_mult, clampf(0.13 - hue_shift * 0.3, 0.07, 0.24) * val_mult))
+		color_mid.append(Color(clampf(0.13 + hue_shift * 0.6, 0.06, 0.28) * val_mult, clampf(0.28 + hue_shift, 0.16, 0.44) * val_mult, clampf(0.15 - hue_shift * 0.3, 0.08, 0.26) * val_mult))
+		color_top.append(Color(clampf(0.16 + hue_shift * 0.5, 0.08, 0.32) * val_mult, clampf(0.32 + hue_shift, 0.18, 0.48) * val_mult, clampf(0.17 - hue_shift * 0.3, 0.09, 0.28) * val_mult))
 
 	if trunk_transforms.is_empty():
 		return
 
 	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.24
-	trunk_mesh.bottom_radius = 0.36
-	trunk_mesh.height = 2.8
+	trunk_mesh.top_radius = 0.20
+	trunk_mesh.bottom_radius = 0.38
+	trunk_mesh.height = 2.9
 	trunk_mesh.radial_segments = 6
 
-	var cone_low := CylinderMesh.new()
-	cone_low.top_radius = 0.0
-	cone_low.bottom_radius = 2.05
-	cone_low.height = 3.2
-	cone_low.radial_segments = 7
+	var cone1 := CylinderMesh.new()
+	cone1.top_radius = 0.35
+	cone1.bottom_radius = 2.25
+	cone1.height = 2.7
+	cone1.radial_segments = 8
 
-	var cone_mid := CylinderMesh.new()
-	cone_mid.top_radius = 0.0
-	cone_mid.bottom_radius = 1.55
-	cone_mid.height = 2.8
-	cone_mid.radial_segments = 7
+	var cone2 := CylinderMesh.new()
+	cone2.top_radius = 0.25
+	cone2.bottom_radius = 1.75
+	cone2.height = 2.5
+	cone2.radial_segments = 8
 
-	var cone_top := CylinderMesh.new()
-	cone_top.top_radius = 0.0
-	cone_top.bottom_radius = 1.05
-	cone_top.height = 2.3
-	cone_top.radial_segments = 7
+	var cone3 := CylinderMesh.new()
+	cone3.top_radius = 0.16
+	cone3.bottom_radius = 1.28
+	cone3.height = 2.2
+	cone3.radial_segments = 7
+
+	var cone4 := CylinderMesh.new()
+	cone4.top_radius = 0.0
+	cone4.bottom_radius = 0.82
+	cone4.height = 2.0
+	cone4.radial_segments = 7
 
 	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.28, 0.20, 0.14)
-	trunk_mat.roughness = 0.95
+	trunk_mat.albedo_color = Color(0.26, 0.19, 0.13)
+	trunk_mat.roughness = 0.96
 
-	var pine_mat_dark := StandardMaterial3D.new()
-	pine_mat_dark.albedo_color = Color(0.11, 0.23, 0.14)
-	pine_mat_dark.roughness = 0.92
-
-	var pine_mat_mid := StandardMaterial3D.new()
-	pine_mat_mid.albedo_color = Color(0.14, 0.29, 0.16)
-	pine_mat_mid.roughness = 0.90
+	var foliage_mat := StandardMaterial3D.new()
+	foliage_mat.vertex_color_use_as_albedo = true
+	foliage_mat.roughness = 0.90
 
 	_add_multimesh("TreeTrunks", trunk_mesh, trunk_mat, trunk_transforms)
-	_add_multimesh("TreeFoliageLow", cone_low, pine_mat_dark, foliage_low_transforms)
-	_add_multimesh("TreeFoliageMid", cone_mid, pine_mat_mid, foliage_mid_transforms)
-	_add_multimesh("TreeFoliageTop", cone_top, pine_mat_dark, foliage_top_transforms)
+	_add_multimesh_colored("TreeFoliageTier1", cone1, foliage_mat, tier1_transforms, color_low)
+	_add_multimesh_colored("TreeFoliageTier2", cone2, foliage_mat, tier2_transforms, color_mid)
+	_add_multimesh_colored("TreeFoliageTier3", cone3, foliage_mat, tier3_transforms, color_low)
+	_add_multimesh_colored("TreeFoliageTier4", cone4, foliage_mat, tier4_transforms, color_top)
+
+
+func _build_roadside_boulders() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = random_seed + 777
+
+	var transforms: Array[Transform3D] = []
+	var colors: Array[Color] = []
+
+	var min_dist: float = road_width * 0.5 + guardrail_offset + 1.8
+	var sample_count: int = _sample_points.size()
+	var attempts: int = 0
+
+	while transforms.size() < rock_count and attempts < rock_count * 10:
+		attempts += 1
+		var rx: float
+		var rz: float
+		if rng.randf() < 0.72:
+			var sp: Vector3 = _sample_points[rng.randi() % sample_count]
+			var side_angle: float = rng.randf_range(0.0, TAU)
+			var offset_dist: float = rng.randf_range(min_dist, 34.0)
+			rx = sp.x + cos(side_angle) * offset_dist
+			rz = sp.z + sin(side_angle) * offset_dist
+		else:
+			var angle: float = rng.randf_range(0.0, TAU)
+			var radius: float = rng.randf_range(40.0, 420.0)
+			rx = _track_center.x + cos(angle) * radius
+			rz = _track_center.y + sin(angle) * radius
+
+		var road_info: Vector2 = _query_nearest_road(rx, rz, 2)
+		if road_info.x < min_dist:
+			continue
+
+		var ry: float = _sample_terrain_height(rx, rz)
+		var sx: float = rng.randf_range(0.55, 2.15)
+		var sy: float = sx * rng.randf_range(0.45, 0.85)
+		var sz: float = sx * rng.randf_range(0.75, 1.35)
+		var basis := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0.0, TAU), rng.randf_range(-0.4, 0.4))).scaled(Vector3(sx, sy, sz))
+		transforms.append(Transform3D(basis, Vector3(rx, ry + sy * 0.25, rz)))
+
+		var shade: float = rng.randf_range(0.32, 0.56)
+		var warm: float = rng.randf_range(-0.03, 0.04)
+		colors.append(Color(shade + warm, shade + warm * 0.5, shade - warm * 0.4))
+
+	if transforms.is_empty():
+		return
+
+	var rock_mesh := _create_rock_mesh()
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.vertex_color_use_as_albedo = true
+	rock_mat.normal_enabled = true
+	rock_mat.normal_scale = 0.65
+	rock_mat.normal_texture = _create_noise_normal_texture(128, 0.14, 5.0, 808)
+	rock_mat.roughness = 0.94
+
+	_add_multimesh_colored("RoadsideBoulders", rock_mesh, rock_mat, transforms, colors)
+
+
+func _create_rock_mesh() -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.72
+	sphere.height = 1.15
+	sphere.radial_segments = 7
+	sphere.rings = 5
+
+	var st := SurfaceTool.new()
+	st.create_from(sphere, 0)
+	var arr_mesh: ArrayMesh = st.commit()
+	var arrays: Array = arr_mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = random_seed + 909
+	for i in range(verts.size()):
+		var v: Vector3 = verts[i]
+		var n: float = sin(v.x * 4.2 + v.y * 3.1) * cos(v.z * 3.9 - v.x * 2.4) * 0.18
+		verts[i] = v * (1.0 + n)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+
+	var out_mesh := ArrayMesh.new()
+	out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var st_norm := SurfaceTool.new()
+	st_norm.create_from(out_mesh, 0)
+	st_norm.generate_normals()
+	return st_norm.commit()
 
 
 func _add_multimesh(node_name: String, mesh: Mesh, mat: Material, transforms: Array[Transform3D]) -> void:
@@ -590,6 +960,28 @@ func _add_multimesh(node_name: String, mesh: Mesh, mat: Material, transforms: Ar
 	mm.instance_count = transforms.size()
 	for i in range(transforms.size()):
 		mm.set_instance_transform(i, transforms[i])
+	var inst := MultiMeshInstance3D.new()
+	inst.name = node_name
+	inst.multimesh = mm
+	inst.material_override = mat
+	_generated_root.add_child(inst)
+
+
+func _add_multimesh_colored(
+	node_name: String,
+	mesh: Mesh,
+	mat: Material,
+	transforms: Array[Transform3D],
+	colors: Array[Color]
+) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_color(i, colors[i])
 	var inst := MultiMeshInstance3D.new()
 	inst.name = node_name
 	inst.multimesh = mm
@@ -617,26 +1009,144 @@ func _add_quad(
 	st.add_vertex(p3)
 
 
-func _create_asphalt_texture() -> ImageTexture:
-	var w: int = 128
-	var h: int = 128
+func _add_quad_colored(
+	st: SurfaceTool,
+	p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3,
+	uv0: Vector2, uv1: Vector2, uv2: Vector2, uv3: Vector2,
+	c0: Color, c1: Color, c2: Color, c3: Color
+) -> void:
+	st.set_color(c0)
+	st.set_uv(uv0)
+	st.add_vertex(p0)
+	st.set_color(c2)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
+	st.set_color(c1)
+	st.set_uv(uv1)
+	st.add_vertex(p1)
+
+	st.set_color(c1)
+	st.set_uv(uv1)
+	st.add_vertex(p1)
+	st.set_color(c2)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
+	st.set_color(c3)
+	st.set_uv(uv3)
+	st.add_vertex(p3)
+
+
+func _create_asphalt_albedo_texture() -> ImageTexture:
+	var w: int = 256
+	var h: int = 256
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
+
+	var grain := FastNoiseLite.new()
+	grain.seed = 42
+	grain.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	grain.frequency = 0.22
+	grain.fractal_octaves = 3
+
+	var wear := FastNoiseLite.new()
+	wear.seed = 84
+	wear.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	wear.frequency = 0.035
 
 	for y in range(h):
 		for x in range(w):
-			var noise: float = rng.randf_range(-0.025, 0.025)
-			var c := Color(0.18 + noise, 0.19 + noise, 0.21 + noise, 1.0)
+			var u: float = float(x) / float(w)
+			var g: float = grain.get_noise_2d(float(x), float(y)) * 0.032
+			var wr: float = wear.get_noise_2d(float(x) * 0.5, float(y) * 0.25) * 0.022
+			# Subtle dark tire-track wear along each lane.
+			var lane_l: float = exp(-pow((u - 0.27) / 0.11, 2.0))
+			var lane_r: float = exp(-pow((u - 0.73) / 0.11, 2.0))
+			var track_darken: float = (lane_l + lane_r) * 0.028
+			var base: float = 0.18 + g + wr - track_darken
+			var c := Color(base, base + 0.008, base + 0.018, 1.0)
+
 			# Crisp white road edge lines
-			if (x >= 4 and x <= 7) or (x >= w - 8 and x <= w - 5):
-				c = Color(0.90, 0.90, 0.87, 1.0)
-			# Dashed warm-white/yellow center line (Carpathian serpentine style)
-			elif x >= w / 2 - 2 and x <= w / 2 + 1 and (y % 64) < 34:
-				c = Color(0.92, 0.82, 0.34, 1.0)
+			if (x >= 8 and x <= 14) or (x >= w - 15 and x <= w - 9):
+				c = Color(0.89, 0.89, 0.85, 1.0).lerp(c, 0.12)
+			# Dashed warm-yellow Carpathian center line
+			elif x >= w / 2 - 4 and x <= w / 2 + 3 and (y % 128) < 66:
+				c = Color(0.92, 0.80, 0.30, 1.0).lerp(c, 0.10)
 			img.set_pixel(x, y, c)
 
 	var tex := ImageTexture.create_from_image(img)
+	return tex
+
+
+func _create_noise_albedo_texture(
+	size: int,
+	freq: float,
+	col_dark: Color,
+	col_light: Color,
+	noise_seed: int
+) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.seed = noise_seed
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = freq
+	noise.fractal_octaves = 4
+
+	var grad := Gradient.new()
+	grad.set_color(0, col_dark)
+	grad.set_color(1, col_light)
+
+	var tex := NoiseTexture2D.new()
+	tex.width = size
+	tex.height = size
+	tex.seamless = true
+	tex.noise = noise
+	tex.color_ramp = grad
+	return tex
+
+
+func _create_noise_normal_texture(
+	size: int,
+	freq: float,
+	bump_strength: float,
+	noise_seed: int
+) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.seed = noise_seed
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = freq
+	noise.fractal_octaves = 4
+
+	var tex := NoiseTexture2D.new()
+	tex.width = size
+	tex.height = size
+	tex.seamless = true
+	tex.as_normal_map = true
+	tex.bump_strength = bump_strength
+	tex.noise = noise
+	return tex
+
+
+func _create_noise_roughness_texture(
+	size: int,
+	freq: float,
+	r_min: float,
+	r_max: float,
+	noise_seed: int
+) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.seed = noise_seed
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = freq
+	noise.fractal_octaves = 3
+
+	var grad := Gradient.new()
+	grad.set_color(0, Color(r_min, r_min, r_min, 1.0))
+	grad.set_color(1, Color(r_max, r_max, r_max, 1.0))
+
+	var tex := NoiseTexture2D.new()
+	tex.width = size
+	tex.height = size
+	tex.seamless = true
+	tex.noise = noise
+	tex.color_ramp = grad
 	return tex
 
 
