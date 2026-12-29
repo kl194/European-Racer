@@ -106,7 +106,7 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
 layout_mode = 2
 theme_override_colors/font_color = Color(0.86, 0.89, 0.92, 0.9)
 theme_override_font_sizes/font_size = 13
-text = "WASD / Стрелки — вождение   •   Space — ручник   •   R — рестарт"
+text = "WASD / Стрелки — вождение   •   Space — ручник   •   R — рестарт   •   Esc — меню"
 
 [node name="Spacer" type="Control" parent="Margin/BottomRow"]
 layout_mode = 2

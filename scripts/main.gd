@@ -24,12 +24,27 @@ func _ready() -> void:
 	if hud != null:
 		hud.restart_requested.connect(restart_race)
 
+	if car != null and has_node("/root/GameState"):
+		var preset: Dictionary = GameState.get_selected_car()
+		car.apply_car_preset(preset)
+
+	if has_node("/root/GameState"):
+		var m_id: String = str(GameState.get_selected_mission()["id"])
+		best_lap_time = GameState.get_best_time(m_id)
+
 	_place_car_at_start()
 	if chase_camera != null and car != null:
 		chase_camera.set_target(car)
 		car.hard_impact.connect(chase_camera.add_shake)
 
 	_update_hud()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke: InputEventKey = event
+		if ke.keycode == KEY_ESCAPE:
+			get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
 func _process(delta: float) -> void:
@@ -85,6 +100,9 @@ func _on_start_finish_crossed(body: Node3D) -> void:
 	if _race_started and _checkpoint_0_passed and _checkpoint_1_passed:
 		if best_lap_time < 0.0 or current_lap_time < best_lap_time:
 			best_lap_time = current_lap_time
+		if has_node("/root/GameState"):
+			var m_id: String = str(GameState.get_selected_mission()["id"])
+			GameState.submit_lap_time(m_id, current_lap_time)
 		current_lap += 1
 		current_lap_time = 0.0
 		_checkpoint_0_passed = false

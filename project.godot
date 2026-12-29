@@ -12,8 +12,12 @@ config_version=5
 
 config/name="European Racer — Carpathian MVP"
 config/description="Low-poly 3D racing game MVP inspired by the Carpathian serpentine roads of Ukraine."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus")
+
+[autoload]
+
+GameState="*res://scripts/game_state.gd"
 
 [display]
 

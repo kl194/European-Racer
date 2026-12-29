@@ -53,6 +53,8 @@ var _spawn_transform: Transform3D
 var _prev_velocity: Vector3 = Vector3.ZERO
 var _impact_cooldown: float = 0.0
 
+var _body_mat: StandardMaterial3D
+var _trim_mat: StandardMaterial3D
 var _taillight_mat: StandardMaterial3D
 var _reverse_light_mat: StandardMaterial3D
 var _smoke_rl: GPUParticles3D
@@ -307,6 +309,40 @@ func reset_to_transform(target: Transform3D) -> void:
 	sleeping = false
 
 
+func apply_car_preset(preset: Dictionary) -> void:
+	if preset.has("body_color"):
+		body_color = preset["body_color"]
+		if _body_mat != null:
+			_body_mat.albedo_color = body_color
+	if preset.has("trim_color"):
+		trim_color = preset["trim_color"]
+		if _trim_mat != null:
+			_trim_mat.albedo_color = trim_color
+	if preset.has("max_engine_force"):
+		max_engine_force = float(preset["max_engine_force"])
+	if preset.has("max_reverse_force"):
+		max_reverse_force = float(preset["max_reverse_force"])
+	if preset.has("max_brake_force"):
+		max_brake_force = float(preset["max_brake_force"])
+	if preset.has("handbrake_force"):
+		handbrake_force = float(preset["handbrake_force"])
+	if preset.has("front_grip"):
+		front_grip = float(preset["front_grip"])
+	if preset.has("normal_rear_grip"):
+		normal_rear_grip = float(preset["normal_rear_grip"])
+	if preset.has("handbrake_rear_grip"):
+		handbrake_rear_grip = float(preset["handbrake_rear_grip"])
+	if preset.has("gear_max_speeds"):
+		var raw_speeds: Array = preset["gear_max_speeds"]
+		var packed := PackedFloat32Array()
+		for sp in raw_speeds:
+			packed.append(float(sp))
+		if packed.size() == 5:
+			gear_max_speeds = packed
+	if is_node_ready():
+		_configure_wheels()
+
+
 # --- Procedural ZAZ-1102 "Tavria" Visual Builder ---
 
 func _build_tavria_visuals() -> void:
@@ -318,8 +354,10 @@ func _build_tavria_visuals() -> void:
 	add_child(visuals)
 
 	# Glossy automotive clearcoat paint (late-80s Soviet cherry-red by default).
-	var mat_body := _make_clearcoat_mat(body_color, 0.35, 0.2, 0.85, 0.12)
-	var mat_trim := _make_mat(trim_color, 0.88, 0.04) # Matte black plastic bumpers/moldings/bezels
+	_body_mat = _make_clearcoat_mat(body_color, 0.35, 0.2, 0.85, 0.12)
+	_trim_mat = _make_mat(trim_color, 0.88, 0.04) # Matte black plastic bumpers/moldings/bezels
+	var mat_body: StandardMaterial3D = _body_mat
+	var mat_trim: StandardMaterial3D = _trim_mat
 	var mat_dark_metal := _make_mat(Color(0.20, 0.21, 0.23), 0.45, 0.72)
 	var mat_chrome := _make_mat(Color(0.80, 0.82, 0.85), 0.22, 0.88)
 	var mat_glass := _make_mat(glass_color, 0.08, 0.15, true)
