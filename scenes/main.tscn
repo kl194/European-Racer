@@ -1,0 +1,52 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/track_generator.gd" id="2_track"]
+[ext_resource type="PackedScene" path="res://scenes/car.tscn" id="3_car"]
+[ext_resource type="Script" path="res://scripts/camera_follow.gd" id="4_cam"]
+[ext_resource type="PackedScene" path="res://scenes/hud.tscn" id="5_hud"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_carpathian"]
+sky_top_color = Color(0.32, 0.54, 0.78, 1)
+sky_horizon_color = Color(0.73, 0.82, 0.86, 1)
+ground_bottom_color = Color(0.18, 0.25, 0.16, 1)
+ground_horizon_color = Color(0.62, 0.72, 0.74, 1)
+
+[sub_resource type="Sky" id="Sky_carpathian"]
+sky_material = SubResource("ProceduralSkyMaterial_carpathian")
+
+[sub_resource type="Environment" id="Environment_carpathian"]
+background_mode = 2
+sky = SubResource("Sky_carpathian")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.65
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.72, 0.80, 0.84, 1)
+fog_density = 0.0024
+fog_sky_affect = 0.35
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_carpathian")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.848048, -0.340804, 0.405793, 0, 0.766044, 0.642788, -0.529919, -0.545115, 0.649642, 0, 40, 0)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 1.15
+shadow_enabled = true
+
+[node name="Track" type="Path3D" parent="."]
+script = ExtResource("2_track")
+
+[node name="Car" parent="." instance=ExtResource("3_car")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+
+[node name="ChaseCamera" type="Camera3D" parent="."]
+current = true
+script = ExtResource("4_cam")
+target_path = NodePath("../Car")
+
+[node name="HUD" parent="." instance=ExtResource("5_hud")]

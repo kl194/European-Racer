@@ -1,0 +1,39 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/car_controller.gd" id="1_car"]
+[ext_resource type="Script" path="res://scripts/car_audio.gd" id="2_audio"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_body"]
+size = Vector3(1.52, 0.92, 3.55)
+
+[node name="Car" type="VehicleBody3D"]
+mass = 790.0
+script = ExtResource("1_car")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.62, 0)
+shape = SubResource("BoxShape3D_body")
+
+[node name="FrontLeft" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.76, 0.30, 1.15)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.29
+
+[node name="FrontRight" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.76, 0.30, 1.15)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.29
+
+[node name="RearLeft" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.76, 0.30, -1.14)
+wheel_radius = 0.29
+
+[node name="RearRight" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.76, 0.30, -1.14)
+wheel_radius = 0.29
+
+[node name="CarAudio" type="Node" parent="."]
+script = ExtResource("2_audio")
+car_path = NodePath("..")

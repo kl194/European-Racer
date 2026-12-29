@@ -1,0 +1,179 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/hud.gd" id="1_hud"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.08, 0.1, 0.12, 0.68)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.85, 0.88, 0.9, 0.22)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Margin" type="MarginContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 18
+
+[node name="TopRow" type="HBoxContainer" parent="Margin"]
+layout_mode = 2
+size_flags_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="LapPanel" type="PanelContainer" parent="Margin/TopRow"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="VBox" type="VBoxContainer" parent="Margin/TopRow/LapPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="LapValue" type="Label" parent="Margin/TopRow/LapPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.85, 0.36, 1)
+theme_override_font_sizes/font_size = 24
+text = "КРУГ 1"
+
+[node name="CurrentRow" type="HBoxContainer" parent="Margin/TopRow/LapPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CurrentLabel" type="Label" parent="Margin/TopRow/LapPanel/VBox/CurrentRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.8, 0.84, 1)
+theme_override_font_sizes/font_size = 14
+text = "ТЕКУЩИЙ:"
+
+[node name="CurrentTimeValue" type="Label" parent="Margin/TopRow/LapPanel/VBox/CurrentRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "00:00.000"
+
+[node name="BestRow" type="HBoxContainer" parent="Margin/TopRow/LapPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BestLabel" type="Label" parent="Margin/TopRow/LapPanel/VBox/BestRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.8, 0.84, 1)
+theme_override_font_sizes/font_size = 14
+text = "ЛУЧШИЙ:"
+
+[node name="BestTimeValue" type="Label" parent="Margin/TopRow/LapPanel/VBox/BestRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54, 0.92, 0.62, 1)
+theme_override_font_sizes/font_size = 16
+text = "--:--.---"
+
+[node name="Spacer" type="Control" parent="Margin/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="RestartButton" type="Button" parent="Margin/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 0
+focus_mode = 0
+text = "Рестарт (R)"
+
+[node name="BottomRow" type="HBoxContainer" parent="Margin"]
+layout_mode = 2
+size_flags_vertical = 8
+mouse_filter = 2
+
+[node name="ControlsHint" type="PanelContainer" parent="Margin/BottomRow"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="HintLabel" type="Label" parent="Margin/BottomRow/ControlsHint"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.89, 0.92, 0.9)
+theme_override_font_sizes/font_size = 13
+text = "WASD / Стрелки — вождение   •   Space — ручник   •   R — рестарт"
+
+[node name="Spacer" type="Control" parent="Margin/BottomRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="SpeedPanel" type="PanelContainer" parent="Margin/BottomRow"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="VBox" type="VBoxContainer" parent="Margin/BottomRow/SpeedPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="SpeedRow" type="HBoxContainer" parent="Margin/BottomRow/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 2
+
+[node name="GearBox" type="VBoxContainer" parent="Margin/BottomRow/SpeedPanel/VBox/SpeedRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = -4
+
+[node name="GearCaption" type="Label" parent="Margin/BottomRow/SpeedPanel/VBox/SpeedRow/GearBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.76, 0.8, 0.9)
+theme_override_font_sizes/font_size = 10
+text = "ПЕРЕДАЧА"
+horizontal_alignment = 1
+
+[node name="GearValue" type="Label" parent="Margin/BottomRow/SpeedPanel/VBox/SpeedRow/GearBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.85, 0.36, 1)
+theme_override_font_sizes/font_size = 28
+text = "N"
+horizontal_alignment = 1
+
+[node name="Spacer" type="Control" parent="Margin/BottomRow/SpeedPanel/VBox/SpeedRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="SpeedValue" type="Label" parent="Margin/BottomRow/SpeedPanel/VBox/SpeedRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 44
+text = "0"
+
+[node name="SpeedUnit" type="Label" parent="Margin/BottomRow/SpeedPanel/VBox/SpeedRow"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_colors/font_color = Color(0.76, 0.8, 0.84, 1)
+theme_override_font_sizes/font_size = 16
+text = " км/ч"
+
+[node name="SpeedBar" type="ProgressBar" parent="Margin/BottomRow/SpeedPanel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+max_value = 140.0
+show_percentage = false
