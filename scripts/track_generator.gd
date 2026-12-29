@@ -40,7 +40,7 @@ signal checkpoint_crossed(index: int, body: Node3D)
 @export var shrub_count: int = 1500
 @export var rock_count: int = 560
 @export var km_post_spacing: float = 50.0
-@export var tree_min_clearance_from_guardrail: float = 4.2
+@export var tree_min_clearance_from_guardrail: float = 7.2
 @export var terrain_radius: float = 1350.0
 @export var terrain_grid_size: int = 160
 @export var random_seed: int = 1987 # ZAZ Tavria birth year
@@ -333,6 +333,18 @@ func _is_near_tunnel_portal(wx: float, wz: float, margin_m: float = 16.0) -> boo
 	var d_start: float = Vector2(wx - p_start.x, wz - p_start.z).length()
 	var d_end: float = Vector2(wx - p_end.x, wz - p_end.z).length()
 	return d_start < margin_m or d_end < margin_m
+
+
+## Returns true if world XZ point lies inside the tunnel cutout corridor (including portals).
+func _is_tunnel_cutout_point(wx: float, wz: float) -> bool:
+	if not tunnel_enabled or _tunnel_start_idx < 0 or _tunnel_end_idx <= _tunnel_start_idx:
+		return false
+	var road_info: Vector3 = _query_nearest_road_full(wx, wz, 2)
+	var near_idx: int = int(road_info.z)
+	if near_idx < _tunnel_start_idx - 2 or near_idx > _tunnel_end_idx + 2:
+		return false
+	var half_cut: float = road_width * 0.5 + tunnel_wall_margin + 0.6
+	return road_info.x <= half_cut
 
 
 func _build_mountain_peaks() -> void:
@@ -819,27 +831,28 @@ func _build_tunnel_portal(
 	portal.transform = Transform3D(basis, _sample_points[sample_idx])
 	parent.add_child(portal)
 
-	var head_depth: float = 4.2
-	var pier_w: float = 2.6
-	var z_center: float = -outward_sign * (head_depth * 0.5 - 0.6)
+	var head_depth: float = 6.0
+	var pier_w: float = 3.2
+	var z_center: float = -outward_sign * (head_depth * 0.5 - 1.2)
 
-	# Left & right thick concrete piers
+	# Left & right thick concrete piers sunk deep below road level so they never float
 	for side in [-1.0, 1.0]:
+		var pier_h: float = tunnel_arch_height + 4.4
 		var pier_mesh := BoxMesh.new()
-		pier_mesh.size = Vector3(pier_w, tunnel_arch_height + 2.8, head_depth)
+		pier_mesh.size = Vector3(pier_w, pier_h, head_depth)
 		var pier := MeshInstance3D.new()
 		pier.mesh = pier_mesh
 		pier.material_override = concrete_mat
-		pier.position = Vector3((half_w + pier_w * 0.45) * side, (tunnel_arch_height + 2.8) * 0.5 - 0.6, z_center)
+		pier.position = Vector3((half_w + pier_w * 0.48) * side, pier_h * 0.5 - 2.2, z_center)
 		portal.add_child(pier)
 
-		# Retaining wing wall flaring outward into the mountainside
+		# Retaining wing wall flaring outward into the mountainside and sunk deep into terrain
 		var wing_mesh := BoxMesh.new()
-		wing_mesh.size = Vector3(1.2, 5.2, 11.0)
+		wing_mesh.size = Vector3(1.4, 7.2, 11.5)
 		var wing := MeshInstance3D.new()
 		wing.mesh = wing_mesh
 		wing.material_override = concrete_mat
-		wing.position = Vector3((half_w + 2.6) * side, 2.0, z_center + outward_sign * 5.8)
+		wing.position = Vector3((half_w + 3.0) * side, 0.9, z_center + outward_sign * 5.8)
 		wing.rotation_degrees = Vector3(0.0, side * outward_sign * 18.0, 0.0)
 		portal.add_child(wing)
 
@@ -856,14 +869,14 @@ func _build_tunnel_portal(
 		portal.add_child(haz)
 
 	# Heavy overhead lintel / spandrel block sealing the terrain seam above the tunnel arch
-	var lintel_h: float = 4.0
-	var lintel_w: float = (half_w + pier_w * 0.9) * 2.0
+	var lintel_h: float = 4.4
+	var lintel_w: float = (half_w + pier_w * 0.95) * 2.0
 	var lintel_mesh := BoxMesh.new()
 	lintel_mesh.size = Vector3(lintel_w, lintel_h, head_depth + 0.4)
 	var lintel := MeshInstance3D.new()
 	lintel.mesh = lintel_mesh
 	lintel.material_override = concrete_mat
-	lintel.position = Vector3(0.0, tunnel_arch_height + lintel_h * 0.5 - 0.35, z_center)
+	lintel.position = Vector3(0.0, tunnel_arch_height + lintel_h * 0.5 - 0.25, z_center)
 	portal.add_child(lintel)
 
 	# Dark stone parapet cap crowning the portal
@@ -996,17 +1009,21 @@ func _build_carpathian_terrain_and_collision() -> void:
 
 	var positions: Array = []
 	var uvs: Array = []
+	var cutout_flags: Array = []
 	for gz in range(g + 1):
 		var row_pos: Array = []
 		var row_uv: Array = []
+		var row_cut: Array = []
 		var wz: float = _warped_grid_coord(gz, g, terrain_radius, _track_center.y)
 		for gx in range(g + 1):
 			var wx: float = _warped_grid_coord(gx, g, terrain_radius, _track_center.x)
 			var wy: float = _sample_terrain_height(wx, wz)
 			row_pos.append(Vector3(wx, wy, wz))
 			row_uv.append(Vector2(wx * 0.055, wz * 0.055))
+			row_cut.append(_is_tunnel_cutout_point(wx, wz))
 		positions.append(row_pos)
 		uvs.append(row_uv)
+		cutout_flags.append(row_cut)
 
 	var collision_faces := PackedVector3Array()
 
@@ -1016,6 +1033,19 @@ func _build_carpathian_terrain_and_collision() -> void:
 			var p1: Vector3 = positions[gz][gx + 1]
 			var p2: Vector3 = positions[gz + 1][gx]
 			var p3: Vector3 = positions[gz + 1][gx + 1]
+
+			# Skip terrain quads overlapping the tunnel opening so no rock wall blocks the tunnel.
+			if (
+				cutout_flags[gz][gx]
+				or cutout_flags[gz][gx + 1]
+				or cutout_flags[gz + 1][gx]
+				or cutout_flags[gz + 1][gx + 1]
+			):
+				continue
+			var cx: float = (p0.x + p1.x + p2.x + p3.x) * 0.25
+			var cz: float = (p0.z + p1.z + p2.z + p3.z) * 0.25
+			if _is_tunnel_cutout_point(cx, cz):
+				continue
 
 			var uv0: Vector2 = uvs[gz][gx]
 			var uv1: Vector2 = uvs[gz][gx + 1]
@@ -1132,15 +1162,16 @@ func _sample_terrain_height(wx: float, wz: float) -> float:
 	var horizon_drop: float = clampf((dist_from_center - (terrain_radius * 0.88)) / (terrain_radius * 0.22), 0.0, 1.0)
 	h -= horizon_drop * horizon_drop * 42.0
 
-	# Smoothly blend terrain right up to the road shoulder outside the tunnel,
-	# while keeping the mountain ridge solid overhead inside the tunnel.
+	# Guaranteed lowered corridor under road, shoulder, and guardrail so terrain never pokes through.
+	# Outside the tunnel, smoothstep begins strictly beyond flat_radius with capped edge slope.
 	var road_info: Vector3 = _query_nearest_road_full(wx, wz, 2)
 	var dist_to_road: float = road_info.x
 	var road_y: float = road_info.y
 	var nearest_idx: int = int(road_info.z)
 
-	var inner_flat: float = road_width * 0.5 + shoulder_width + 0.35
-	var outer_blend: float = inner_flat + 24.0
+	var flat_radius: float = road_width * 0.5 + shoulder_width + 1.5
+	var outer_blend: float = flat_radius + 34.0
+	var corridor_y: float = road_y - 0.35
 
 	var tunnel_depth: float = 0.0
 	if nearest_idx >= 0 and _is_tunnel_index(nearest_idx):
@@ -1148,22 +1179,25 @@ func _sample_terrain_height(wx: float, wz: float) -> float:
 		tunnel_depth = clampf(float(edge_dist_idx) / 4.5, 0.0, 1.0)
 		tunnel_depth = tunnel_depth * tunnel_depth * (3.0 - 2.0 * tunnel_depth)
 
-	if dist_to_road < outer_blend:
-		var target_y: float = road_y - shoulder_drop - 0.08
-		var t: float = clampf((dist_to_road - inner_flat) / (outer_blend - inner_flat), 0.0, 1.0)
+	if dist_to_road <= flat_radius:
+		if tunnel_depth > 0.0:
+			# Inside the tunnel: quads overlapping the road are cut out; lift side/roof terrain above arch.
+			var roof_min: float = road_y + tunnel_arch_height + 2.8 + tunnel_depth * 22.0
+			h = maxf(h, roof_min)
+		else:
+			h = corridor_y
+	elif dist_to_road < outer_blend:
+		var t: float = clampf((dist_to_road - flat_radius) / (outer_blend - flat_radius), 0.0, 1.0)
 		var smooth_t: float = t * t * (3.0 - 2.0 * t)
 		if tunnel_depth > 0.0:
-			# Inside the tunnel: never carve terrain down onto the road; lift terrain over the vault.
 			var roof_min: float = road_y + tunnel_arch_height + 2.8 + tunnel_depth * 22.0
 			var ridge_h: float = maxf(h, roof_min)
-			h = lerpf(target_y, ridge_h, tunnel_depth)
-			if tunnel_depth > 0.35 and dist_to_road < inner_flat + 6.0:
-				h = maxf(h, road_y + tunnel_arch_height + 2.8)
+			h = lerpf(corridor_y, ridge_h, tunnel_depth)
 		else:
-			h = lerpf(target_y, h, smooth_t)
-			# Keep terrain flush below road & shoulder surface on tight hairpins and portal approaches.
-			if dist_to_road < inner_flat + 2.8:
-				h = minf(h, target_y + 0.04)
+			h = lerpf(corridor_y, h, smooth_t)
+			# Limit rise right outside flat_radius so diagonal grid triangles never slice across the guardrail.
+			var max_edge_y: float = corridor_y + (dist_to_road - flat_radius) * 0.42
+			h = minf(h, max_edge_y)
 
 	return h
 
